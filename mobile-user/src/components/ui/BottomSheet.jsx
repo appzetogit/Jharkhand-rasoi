@@ -53,7 +53,7 @@ export default function BottomSheet({ visible, onClose, children, position = "bo
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  backdrop: { ...StyleSheet.absoluteFillObject },
+  backdrop: { ...StyleSheet.absoluteFill },
   bottomWrap: { justifyContent: "flex-end" },
   centerWrap: { justifyContent: "center", alignItems: "center", padding: 16 },
   sheet: { width: "100%" },

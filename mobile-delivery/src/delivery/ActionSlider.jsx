@@ -81,7 +81,7 @@ export default function ActionSlider({ label = "Slide to Confirm", onConfirm, di
 const styles = StyleSheet.create({
   track: { height: 68, borderRadius: 999, padding: PAD, backgroundColor: "#030712", overflow: "hidden", justifyContent: "center" },
   fill: { position: "absolute", left: 0, top: 0, bottom: 0, borderRadius: 999 },
-  labelWrap: { ...StyleSheet.absoluteFillObject, left: 76, right: 20, alignItems: "center", justifyContent: "center" },
+  labelWrap: { ...StyleSheet.absoluteFill, left: 76, right: 20, alignItems: "center", justifyContent: "center" },
   label: { fontSize: 11, letterSpacing: 1.5, textAlign: "center" },
   handle: { width: HANDLE, height: HANDLE, borderRadius: HANDLE / 2, backgroundColor: palette.white, alignItems: "center", justifyContent: "center", elevation: 6 },
 });

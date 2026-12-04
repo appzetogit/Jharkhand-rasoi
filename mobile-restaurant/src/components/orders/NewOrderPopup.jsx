@@ -5,7 +5,7 @@
 import React, { useRef, useState } from "react";
 import { Modal, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, Animated, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Calendar, FileText, ChevronUp, ChevronDown, Utensils, Receipt, Minus, Plus, X, Volume2, VolumeX } from "lucide-react-native";
+import { Calendar, FileText, ChevronUp, ChevronDown, ChevronRight, Utensils, Receipt, Minus, Plus, X, Volume2, VolumeX } from "lucide-react-native";
 import Txt from "../ui/Txt";
 import { fonts, palette, rt } from "../../theme";
 
@@ -47,10 +47,14 @@ function AcceptSlider({ countdown, accepting, onAccept }) {
     <View style={styles.slider} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <View style={[styles.sliderFill, { width: `${(countdown / 180) * 100}%` }]} />
       <View style={styles.sliderLabel} pointerEvents="none">
-        <Txt weight={600} style={{ color: palette.white, fontSize: 14 }}>{accepting ? "Accepting order..." : `Slide to accept (${fmt(countdown)})`}</Txt>
+        {/* one line, shrinks on narrow screens instead of wrapping and getting clipped by the 56px bar */}
+        <Txt weight={600} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.sliderText}>
+          {accepting ? "Accepting order..." : `Slide to accept (${fmt(countdown)})`}
+        </Txt>
       </View>
       <Animated.View {...responder.current.panHandlers} style={[styles.handle, { transform: [{ translateX: x }] }]}>
-        <Txt weight={700} style={{ fontSize: 18, color: palette.gray900, lineHeight: 26 }}>›</Txt>
+        {/* icon instead of the "›" glyph — the font's line box clipped it on Android */}
+        <ChevronRight size={22} color={palette.gray900} strokeWidth={2.75} />
       </Animated.View>
     </View>
   );
@@ -275,7 +279,9 @@ const styles = StyleSheet.create({
   stepBtn: { padding: 6, borderRadius: 999, backgroundColor: palette.gray100 },
   slider: { height: 56, borderRadius: 16, backgroundColor: palette.gray900, overflow: "hidden", justifyContent: "center", paddingHorizontal: 8 },
   sliderFill: { position: "absolute", top: 0, bottom: 0, left: 0, backgroundColor: palette.blue600 },
-  sliderLabel: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", paddingHorizontal: 60 },
+  // left: clear of the handle (8 + 40 + 8); right: same so the text stays centred
+  sliderLabel: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", paddingHorizontal: HANDLE + 16 },
+  sliderText: { color: palette.white, fontSize: 14, lineHeight: 20, textAlign: "center", includeFontPadding: false },
   handle: { width: HANDLE, height: 40, borderRadius: 12, backgroundColor: palette.white, alignItems: "center", justifyContent: "center", elevation: 3 },
   rejectBtn: { height: 44, borderRadius: 8, borderWidth: 2, borderColor: palette.red500, backgroundColor: palette.white, alignItems: "center", justifyContent: "center" },
   cancelled: { borderRadius: 12, borderWidth: 1, borderColor: "#fecaca", backgroundColor: palette.red50, paddingHorizontal: 16, paddingVertical: 12 },

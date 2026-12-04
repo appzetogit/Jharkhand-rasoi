@@ -268,5 +268,5 @@ const styles = StyleSheet.create({
   zone: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 10, borderWidth: 1 },
   zoneIcon: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   mapWrap: { flex: 1, marginHorizontal: 12, marginBottom: 12, borderRadius: 14, overflow: "hidden", borderWidth: 1, borderColor: palette.gray200, backgroundColor: palette.gray100 },
-  overlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", backgroundColor: palette.gray100 },
+  overlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: palette.gray100 },
 });

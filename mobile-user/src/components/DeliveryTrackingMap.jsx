@@ -6,7 +6,7 @@
  * - Off-route (>120 m) → recompute from rider position, at most every 15 s.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import Svg, { Path, Circle } from "react-native-svg";
 import { Navigation } from "lucide-react-native";
@@ -131,6 +131,21 @@ function PinMarker({ coord, color, image, pulse }) {
         </View>
         <View style={[styles.pinTip, { borderTopColor: color }]} />
       </View>
+    </Marker>
+  );
+}
+
+/** Rider icon in a 64×64 box like web (w-16 h-16 object-contain). Marker `image` draws the bitmap at its
+ * native pixel size on Android (MapRider.png is 408×612 → huge), so it is rendered as a sized child view. */
+function RiderMarker({ coord }) {
+  const [tracks, setTracks] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setTracks(false), 1500);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <Marker coordinate={toLatLng(coord)} anchor={{ x: 0.5, y: 0.5 }} flat rotation={coord.heading || 0} zIndex={20} tracksViewChanges={tracks}>
+      <Image source={localImages.mapRider} style={styles.rider} resizeMode="contain" fadeDuration={0} />
     </Marker>
   );
 }
@@ -301,7 +316,7 @@ export default function DeliveryTrackingMap({ orderId, orderTrackingIds = [], re
         {restaurantCoords ? <PinMarker coord={restaurantCoords} color={palette.yellow} image={order?.restaurantLogo || order?.restaurantId?.logo || order?.restaurantId?.profileImage} pulse={!isOrderPickedUp} /> : null}
         {customerCoords ? <PinMarker coord={customerCoords} color={palette.green500} image={order?.customerImage || order?.userId?.profileImage || order?.userId?.avatar} pulse={isOrderPickedUp} /> : null}
         {display ? (
-          <Marker coordinate={toLatLng(display)} anchor={{ x: 0.5, y: 0.5 }} flat rotation={display.heading || 0} image={localImages.mapRider} zIndex={20} tracksViewChanges={false} />
+          <RiderMarker coord={display} />
         ) : null}
       </MapView>
       {riderLocation && currentEta ? (
@@ -318,6 +333,7 @@ export default function DeliveryTrackingMap({ orderId, orderTrackingIds = [], re
 }
 
 const styles = StyleSheet.create({
+  rider: { width: 64, height: 64 },
   wrap: { width: "100%", height: 300, overflow: "hidden", backgroundColor: palette.gray100 },
   pin: { width: 44, height: 44, borderRadius: 22, padding: 3, backgroundColor: palette.white, borderWidth: 2, alignItems: "center", justifyContent: "center", overflow: "hidden", elevation: 6 },
   pinTip: { width: 0, height: 0, borderLeftWidth: 6, borderRightWidth: 6, borderTopWidth: 8, borderLeftColor: "transparent", borderRightColor: "transparent", marginTop: -1 },

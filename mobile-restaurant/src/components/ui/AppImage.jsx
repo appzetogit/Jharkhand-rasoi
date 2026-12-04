@@ -47,5 +47,5 @@ export default function AppImage({ src, style, contentFit = "cover", placeholder
 
 const styles = StyleSheet.create({
   wrap: { overflow: "hidden", backgroundColor: "#f7f5f2" },
-  ph: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", backgroundColor: "#f7f5f2" },
+  ph: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: "#f7f5f2" },
 });

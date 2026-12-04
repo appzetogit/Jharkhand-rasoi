@@ -212,7 +212,11 @@ function ProfileInner() {
       const failureCount = details?.failureCount || 0;
       if (successCount > 0) toast.success(`Test sent! Delivered: ${successCount}${failureCount > 0 ? `, Failed: ${failureCount}` : ""}`);
       else if (details?.noTokens || (successCount === 0 && failureCount === 0)) toast.error("No registered push devices found. Please ensure notification permissions are allowed in your app.");
-      else toast.error(`Test failed to deliver. Delivered: 0, Failed: ${failureCount}`);
+      else {
+        // FCM's reason (e.g. "SenderId mismatch" = backend service account is another Firebase project)
+        const reason = (details?.results || []).find((r) => r && !r.ok)?.error || details?.error;
+        toast.error(`Test failed to deliver. Delivered: 0, Failed: ${failureCount}${reason ? ` — ${reason}` : ""}`);
+      }
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to send test notification");
     } finally {

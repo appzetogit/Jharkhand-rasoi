@@ -41,7 +41,12 @@ export function resolveLocationSubtitle(location) {
   return "Pinpoint location";
 }
 
-export default function HomeHeader({ location, handleLocationClick, handleSearchFocus, placeholders, vegMode = false, handleVegModeChange, showVoice = false, handleVoiceSearchClick }) {
+/**
+ * onImage: header sits over the fest banner (web pushSearchDown) → white location row, search row pushed
+ * down over the image on a transparent background. part="search" renders only the yellow search row
+ * (used as the pinned copy once the in-list row scrolls under the status bar; searchHidden hides the original).
+ */
+export default function HomeHeader({ location, handleLocationClick, handleSearchFocus, placeholders, vegMode = false, handleVegModeChange, showVoice = false, handleVoiceSearchClick, onImage = false, part, searchHidden = false, onSearchRowLayout }) {
   const router = useRouter();
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
   const [notifications, setNotifications] = useState(() => getJSON("food_user_notifications", []) || []);
@@ -81,41 +86,9 @@ export default function HomeHeader({ location, handleLocationClick, handleSearch
     return undefined;
   };
 
-  return (
-    <View>
-      {/* Row 1: location + VIP + bell */}
-      <View style={styles.locRow}>
-        <Pressable onPress={handleLocationClick} style={styles.locBtn}>
-          <MapPin size={26} color={palette.black} strokeWidth={2.5} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Txt weight={700} numberOfLines={1} style={styles.locTitle}>
-                {resolveLocationTitle(location)}
-              </Txt>
-              <ChevronDown size={16} color={palette.black} strokeWidth={2.5} />
-            </View>
-            <Txt weight={600} numberOfLines={1} style={styles.locSub}>
-              {resolveLocationSubtitle(location).toUpperCase()}
-            </Txt>
-          </View>
-        </Pressable>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Pressable onPress={() => router.push("/subscription")} style={styles.vip}>
-            <Crown size={14} color={palette.yellow} fill={palette.yellow} />
-            <Txt weight={800} style={{ fontSize: 10, color: palette.yellow }}>
-              VIP
-            </Txt>
-          </Pressable>
-          <Pressable onPress={() => setPopoverOpen(true)} style={styles.bell}>
-            <Bell size={16} color={palette.black} />
-            {unreadCount > 0 ? <View style={styles.bellDot} /> : null}
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Row 2: search + veg toggle on yellow */}
-      <LinearGradient colors={GRADIENT_YELLOW} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.searchRow}>
-        <Pressable onPress={handleSearchFocus} style={styles.searchBar}>
+  const searchInner = (
+    <>
+        <Pressable onPress={handleSearchFocus} style={[styles.searchBar, onImage && styles.liftShadow]}>
           <Search size={18} color={palette.black} strokeWidth={2.5} />
           <Txt weight={700} numberOfLines={1} style={styles.placeholder}>
             {placeholders?.[placeholderIndex] || "Search"}
@@ -129,7 +102,7 @@ export default function HomeHeader({ location, handleLocationClick, handleSearch
             </View>
           ) : null}
         </Pressable>
-        <Pressable onPress={() => handleVegModeChange?.(!vegMode)} style={styles.vegToggle}>
+        <Pressable onPress={() => handleVegModeChange?.(!vegMode)} style={[styles.vegToggle, onImage && styles.liftShadow]}>
           <Txt weight={800} style={styles.vegLabel}>
             VEG{"\n"}MODE
           </Txt>
@@ -137,7 +110,66 @@ export default function HomeHeader({ location, handleLocationClick, handleSearch
             <View style={[styles.knob, { transform: [{ translateX: vegMode ? 15 : 1 }] }]} />
           </View>
         </Pressable>
+    </>
+  );
+
+  // Floating sticky copy (positioned by the home screen). Over the banner it is transparent — the screen fades
+  // a yellow background in behind it once stuck; otherwise it is the yellow row like the in-list one.
+  if (part === "search") {
+    return onImage ? (
+      <View style={[styles.searchRow, { marginTop: 0 }]}>{searchInner}</View>
+    ) : (
+      <LinearGradient colors={GRADIENT_YELLOW} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.searchRow, { marginTop: 0 }]}>
+        {searchInner}
       </LinearGradient>
+    );
+  }
+
+  const headerColor = onImage ? palette.white : palette.black;
+  const shadowText = onImage ? styles.textShadow : null;
+
+  return (
+    <View>
+      {/* Row 1: location + VIP + bell */}
+      <View style={styles.locRow}>
+        <Pressable onPress={handleLocationClick} style={styles.locBtn}>
+          <MapPin size={26} color={onImage ? palette.yellow : palette.black} strokeWidth={2.5} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Txt weight={700} numberOfLines={1} style={[styles.locTitle, { color: headerColor }, shadowText]}>
+                {resolveLocationTitle(location)}
+              </Txt>
+              <ChevronDown size={16} color={headerColor} strokeWidth={2.5} />
+            </View>
+            <Txt weight={600} numberOfLines={1} style={[styles.locSub, onImage && { color: "rgba(255,255,255,0.9)" }, shadowText]}>
+              {resolveLocationSubtitle(location).toUpperCase()}
+            </Txt>
+          </View>
+        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pressable onPress={() => router.push("/subscription")} style={styles.vip}>
+            <Crown size={14} color={palette.yellow} fill={palette.yellow} />
+            <Txt weight={800} style={{ fontSize: 10, color: palette.yellow }}>
+              VIP
+            </Txt>
+          </Pressable>
+          <Pressable onPress={() => setPopoverOpen(true)} style={[styles.bell, onImage && styles.bellOnImage]}>
+            <Bell size={16} color={headerColor} />
+            {unreadCount > 0 ? <View style={styles.bellDot} /> : null}
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Row 2: search + veg toggle — yellow under the location row, or transparent and pushed down over the fest banner */}
+      {onImage ? (
+        <View onLayout={onSearchRowLayout} style={[styles.searchRow, styles.searchRowOnImage, searchHidden && { opacity: 0 }]}>
+          {searchInner}
+        </View>
+      ) : (
+        <LinearGradient onLayout={onSearchRowLayout} colors={GRADIENT_YELLOW} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.searchRow, searchHidden && { opacity: 0 }]}>
+          {searchInner}
+        </LinearGradient>
+      )}
 
       {/* Notifications popover */}
       <Modal visible={popoverOpen} transparent animationType="fade" onRequestClose={() => setPopoverOpen(false)}>
@@ -210,7 +242,12 @@ const styles = StyleSheet.create({
   vip: { height: 32, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 999, backgroundColor: palette.black, borderWidth: 1, borderColor: "rgba(0,0,0,0.4)" },
   bell: { height: 32, width: 32, borderRadius: 16, backgroundColor: "rgba(0,0,0,0.1)", borderWidth: 1, borderColor: "rgba(0,0,0,0.15)", alignItems: "center", justifyContent: "center" },
   bellDot: { position: "absolute", top: 6, right: 6, width: 6, height: 6, borderRadius: 3, backgroundColor: palette.orange400, borderWidth: 1, borderColor: palette.yellow },
+  bellOnImage: { backgroundColor: "rgba(255,255,255,0.2)", borderColor: "rgba(255,255,255,0.3)" },
+  textShadow: { textShadowColor: "rgba(0,0,0,0.6)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
   searchRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12, marginTop: 4, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
+  // web: mt-[252px] bg-transparent, search + veg get shadow-lg
+  searchRowOnImage: { marginTop: 252, backgroundColor: "transparent" },
+  liftShadow: { elevation: 8, shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
   searchBar: { flex: 1, height: 44, borderRadius: 16, backgroundColor: palette.white, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
   placeholder: { flex: 1, fontSize: 13, color: palette.gray400 },
   vegToggle: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 16, backgroundColor: palette.white, alignItems: "center", justifyContent: "center" },

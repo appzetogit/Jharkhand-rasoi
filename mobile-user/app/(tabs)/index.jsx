@@ -5,7 +5,8 @@
  * Overlays: filter bottom sheet, veg-mode popups, manage collections sheet, StickyCartCard, VIP modal, OrderTrackingCard, intro splash.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Animated, FlatList, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,6 +53,24 @@ const homePageCache = {
   heroBannerImages: null, heroBannersData: null, heroBannersFetched: false, adsBannerImages: null, adsBannersData: null, adsBannersFetched: false,
   gourmetRestaurants: null, showGourmet: true, restaurantsData: null,
 };
+/**
+ * Fest banner media → expo-image sources. Web plays .mp4/.webm videos with object-cover; there is no video
+ * player in this build, so Cloudinary videos are served as an animated WebP (poster frame shown while it loads).
+ * Non-Cloudinary videos fall back to the plain yellow header.
+ */
+const VIDEO_EXT_RE = /\.(mp4|webm|ogg|mov)(\?.*)?$/i;
+const festMediaSources = (raw) => {
+  const url = getMediaUrl(raw);
+  if (!url) return null;
+  if (!VIDEO_EXT_RE.test(url)) return { source: { uri: url } };
+  const m = url.match(/^(https?:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(.+)\.[a-z0-9]+(\?.*)?$/i);
+  if (!m) return null;
+  return {
+    source: { uri: `${m[1]}w_540,fps_12,q_55,f_webp,fl_animated,fl_awebp/${m[2]}.webp` },
+    placeholder: { uri: `${m[1]}so_0,w_540,q_auto/${m[2]}.jpg` },
+  };
+};
+
 const roundCoord = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100000) / 100000 : null);
 const slugifyCategory = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 const calcDistance = (lat1, lng1, lat2, lng2) => {
@@ -155,9 +174,28 @@ export default function HomeScreen() {
   const [bgIndex, setBgIndex] = useState(0);
   // Header background ends exactly under the header block (web/CityFood headerBgHeight) so categories start on white.
   const [headerBlockH, setHeaderBlockH] = useState(0);
-  // Search row pins to the top once scrolled past (web sticky #home-header-search-row).
-  const searchRowYRef = useRef(null);
+  // Search row = web `sticky top-0` #home-header-search-row: a floating copy follows the in-list row on the
+  // native thread and clamps at the status bar; its yellow background fades in once it is stuck.
+  const [searchRowY, setSearchRowY] = useState(null);
   const [searchStuck, setSearchStuck] = useState(false);
+  const [stickyH, setStickyH] = useState(0);
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const searchRowYRef = useRef(null);
+  searchRowYRef.current = searchRowY;
+  // Created once so the native scroll binding is not re-attached on every render.
+  const handleListScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+        useNativeDriver: true,
+        listener: (e) => {
+          // row sits at insets.top + searchRowY in the list; it is stuck once its top reaches the status bar
+          const rowY = searchRowYRef.current;
+          const next = rowY != null && e.nativeEvent.contentOffset.y >= rowY;
+          setSearchStuck((prev) => (prev === next ? prev : next));
+        },
+      }),
+    [scrollY],
+  );
   const [homeFocused, setHomeFocused] = useState(true);
   useFocusEffect(
     useCallback(() => {
@@ -193,6 +231,9 @@ export default function HomeScreen() {
   const [selectedRestaurantSlug, setSelectedRestaurantSlug] = useState(null);
 
   const festVideoActive = Array.isArray(festBannerImages) && festBannerImages.length > 0;
+  const festMedia = useMemo(() => (festVideoActive ? festMediaSources(festBannerImages[bgIndex]) : null), [festVideoActive, festBannerImages, bgIndex]);
+  // Header sits over the banner only when we can actually show it (web pushSearchDown).
+  const bannerOnImage = festVideoActive && !!festMedia;
   useEffect(() => {
     if (!festVideoActive || festBannerImages.length <= 1) return undefined;
     const t = setInterval(() => setBgIndex((p) => (p + 1) % festBannerImages.length), 5000);
@@ -778,11 +819,11 @@ export default function HomeScreen() {
   const renderHeader = () => (
     <View>
       {/* Yellow header background */}
-      <View style={[styles.headerBg, { height: headerBlockH > 0 ? headerBlockH : festVideoActive ? 372 + insets.top : 300 + insets.top }]}>
+      <View style={[styles.headerBg, { height: headerBlockH > 0 ? headerBlockH : bannerOnImage ? 372 + insets.top : 300 + insets.top }]}>
         <LinearGradient colors={GRADIENT_YELLOW} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill}>
-          {festVideoActive ? (
+          {bannerOnImage ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: "#0f172a" }]}>
-              <AppImage src={festBannerImages[bgIndex]} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <ExpoImage source={festMedia.source} placeholder={festMedia.placeholder} placeholderContentFit="cover" style={StyleSheet.absoluteFill} contentFit="cover" transition={1000} cachePolicy="memory-disk" autoplay />
               {/* Dark fade at the top keeps the white location/bell row readable over any banner (web) */}
               <LinearGradient colors={["rgba(0,0,0,0.7)", "rgba(0,0,0,0.3)", "rgba(0,0,0,0)"]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, right: 0, top: 0, height: 112 + insets.top }} />
             </View>
@@ -797,13 +838,15 @@ export default function HomeScreen() {
           placeholders={placeholders}
           vegMode={vegMode}
           handleVegModeChange={handleVegModeChange}
-          onImage={festVideoActive}
-          searchHidden={searchStuck}
+          onImage={bannerOnImage}
+          searchHidden
           onSearchRowLayout={(e) => {
-            searchRowYRef.current = e.nativeEvent.layout.y;
+            const y = Math.round(e.nativeEvent.layout.y);
+            setSearchRowY((prev) => (prev === y ? prev : y));
           }}
         />
-        {festVideoActive ? null : <FestBanner isVegMode={vegMode} images={[]} hideFoodImages={false} />}
+        {/* web #fest-banner-wrapper: h-3 spacer under the search row when the banner is the background */}
+        {bannerOnImage ? <View style={{ height: 12 }} /> : <FestBanner isVegMode={vegMode} images={[]} hideFoodImages={false} />}
       </View>
       <View style={{ paddingTop: 12 }}>
 
@@ -1033,7 +1076,7 @@ export default function HomeScreen() {
   return (
     <Screen padTop={false} bg={palette.white}>
       {!introFinished ? <AppIntroSplash onComplete={() => setIntroFinished(true)} /> : null}
-      <FlatList
+      <Animated.FlatList
         data={shouldShowOutOfRadiusHome ? [] : filteredRestaurants}
         keyExtractor={(r, i) => String(r?.id || r?._id || r?.mongoId || i)}
         renderItem={({ item, index }) => (
@@ -1044,13 +1087,7 @@ export default function HomeScreen() {
         // Pass elements, not functions: a new function each render is a new component type → FlatList remounted the whole header on every render (render loop / hang).
         ListHeaderComponent={renderHeader()}
         ListFooterComponent={renderFooter()}
-        onScroll={(e) => {
-          const y = e.nativeEvent.contentOffset.y;
-          const rowY = searchRowYRef.current;
-          // row sits at insets.top + rowY in the list; pin it when its top reaches the status bar
-          const next = rowY != null && y >= rowY;
-          if (next !== searchStuck) setSearchStuck(next);
-        }}
+        onScroll={handleListScroll}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         initialNumToRender={4}
@@ -1059,12 +1096,27 @@ export default function HomeScreen() {
         removeClippedSubviews
       />
 
-      {searchStuck ? (
-        <View style={[styles.stickySearch, { paddingTop: insets.top }]}>
-          <HomeHeader part="search" handleSearchFocus={() => router.push("/search")} placeholders={placeholders} vegMode={vegMode} handleVegModeChange={handleVegModeChange} />
-        </View>
-      ) : null}
-      {homeFocused ? <StatusBar style={festVideoActive && !searchStuck ? "light" : "dark"} /> : null}
+      {introFinished && searchRowY != null ? (() => {
+        const stickAt = Math.max(searchRowY, 1);
+        // follows the in-list row, then clamps at the status bar (sticky top-0)
+        const rowShift = scrollY.interpolate({ inputRange: [0, stickAt], outputRange: [stickAt, 0], extrapolate: "clamp" });
+        // web: transparent over the banner, yellow + rounded bottom the moment it is stuck. Driven by the same
+        // native scroll value as rowShift so it flips in the same frame (JS state lagged a beat both ways).
+        const stuckBg = scrollY.interpolate({ inputRange: [stickAt - 1, stickAt], outputRange: [0, 1], extrapolate: "clamp" });
+        return (
+          <View collapsable={false} pointerEvents="box-none" style={[styles.stickySearch, { paddingTop: insets.top }]} onLayout={(e) => {
+            const h = Math.round(e.nativeEvent.layout.height);
+            setStickyH((prev) => (prev === h ? prev : h));
+          }}>
+            {/* explicit height: an absolute-fill layer here rendered with no size */}
+            <Animated.View pointerEvents="none" style={[styles.stickySearchBg, { height: stickyH, opacity: stuckBg }]} />
+            <Animated.View style={{ transform: [{ translateY: rowShift }] }}>
+              <HomeHeader part="search" onImage={bannerOnImage} handleSearchFocus={() => router.push("/search")} placeholders={placeholders} vegMode={vegMode} handleVegModeChange={handleVegModeChange} />
+            </Animated.View>
+          </View>
+        );
+      })() : null}
+      {homeFocused ? <StatusBar style={bannerOnImage && !searchStuck ? "light" : "dark"} /> : null}
 
       <StickyCartCard bottom={12} />
       <VipSubscriptionModal />
@@ -1363,7 +1415,8 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   headerBg: { position: "absolute", top: 0, left: 0, right: 0, height: 300, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: "hidden" },
-  stickySearch: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 50, elevation: 6, backgroundColor: palette.yellow, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: "hidden" },
+  stickySearch: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 50, elevation: 6 },
+  stickySearchBg: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: palette.yellow, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
   catCircle: { width: 68, height: 68, borderRadius: 34, overflow: "hidden", borderWidth: 2, borderColor: palette.gray100, backgroundColor: palette.white, elevation: 2 },
   filterBar: { backgroundColor: "rgba(255,255,255,0.95)", borderBottomWidth: 1, borderBottomColor: palette.gray100 },
   chip: { height: 36, paddingHorizontal: 16, borderRadius: 999, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: palette.white, borderWidth: 1, borderColor: palette.gray200, elevation: 1 },
@@ -1383,7 +1436,7 @@ const styles = StyleSheet.create({
   optionTile: { width: "48%", alignItems: "center", gap: 8, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: palette.gray200 },
   optionActive: { borderColor: palette.yellow, backgroundColor: "#F9F9FB" },
   grid2: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12 },
-  fullOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10000, backgroundColor: palette.white, alignItems: "center", justifyContent: "center" },
+  fullOverlay: { ...StyleSheet.absoluteFill, zIndex: 10000, backgroundColor: palette.white, alignItems: "center", justifyContent: "center" },
   vegBadge: { width: 112, height: 112, borderRadius: 56, borderWidth: 2, borderColor: palette.green600, backgroundColor: palette.white, alignItems: "center", justifyContent: "center" },
   spinnerRing: { width: 64, height: 64, borderRadius: 32, borderWidth: 4, borderColor: "transparent", borderTopColor: palette.pink500, borderRightColor: palette.pink500 },
 });
