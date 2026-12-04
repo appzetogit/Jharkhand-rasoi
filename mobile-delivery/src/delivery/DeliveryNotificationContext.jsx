@@ -83,7 +83,7 @@ export function DeliveryNotificationProvider({ children }) {
 
   // sound
   useEffect(() => {
-    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: "duckOthers" }).catch(() => {});
+    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false, interruptionMode: "duckOthers" }).catch(() => {});
     try {
       playerRef.current = createAudioPlayer(alertSound);
       playerRef.current.volume = 0.9;

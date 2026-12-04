@@ -1,11 +1,24 @@
 // Expo app config. Public values come from .env (EXPO_PUBLIC_*). Secrets never go here.
 const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "";
 
+// EAS Update (OTA JS updates without a new AAB). Local Gradle builds don't get the channel from `eas build`,
+// so it is sent as a request header. runtimeVersion = app `version`: bump `version` whenever native code
+// changes (new native module / plugin / permission) — updates only reach builds with the same runtime.
+const EAS_PROJECT_ID = "3cf8d0bc-2ec1-4720-b8dd-52e779d6a8c0";
+const UPDATES_CHANNEL = "production";
+
 module.exports = {
   expo: {
     name: "Jharkhand Rasoi",
     slug: "jharkhand-rasoi-user",
     version: "1.0.0",
+    runtimeVersion: { policy: "appVersion" },
+    updates: {
+      url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
+      requestHeaders: { "expo-channel-name": UPDATES_CHANNEL },
+      checkAutomatically: "ON_LOAD",
+      fallbackToCacheTimeout: 0,
+    },
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "jharkhandrasoi",
@@ -18,7 +31,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.user",
-      versionCode: 2,
+      versionCode: 3,
       googleServicesFile: "./google-services.json",
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
@@ -34,7 +47,13 @@ module.exports = {
         "android.permission.INTERNET",
       ],
       // Play policy: no broad media access. expo-image-picker uses the system photo picker on Android 13+.
-      blockedPermissions: ["android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"],
+      blockedPermissions: [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      ],
       config: {
         googleMaps: { apiKey: googleMapsApiKey },
       },
@@ -60,7 +79,8 @@ module.exports = {
       [
         "expo-image-picker",
         {
-          photosPermission: "Jharkhand Rasoi needs photo access to set your profile picture.",
+          // false: no photo-library permission at all (Play photo/video policy) — the system photo picker needs none
+          photosPermission: false,
           cameraPermission: "Jharkhand Rasoi needs the camera to take your profile picture.",
         },
       ],
@@ -102,7 +122,7 @@ module.exports = {
     ],
     experiments: { typedRoutes: false },
     extra: {
-      eas: { projectId: "3cf8d0bc-2ec1-4720-b8dd-52e779d6a8c0" },
+      eas: { projectId: EAS_PROJECT_ID },
     },
     owner: "appzeto",
   },

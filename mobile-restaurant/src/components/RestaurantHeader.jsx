@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 11, color: palette.white, letterSpacing: 0.5 },
   iconBtn: { padding: 8, marginLeft: 4, borderRadius: 999 },
   bellDot: { position: "absolute", top: 8, right: 8, width: 10, height: 10, borderRadius: 5, backgroundColor: palette.red500, borderWidth: 1, borderColor: palette.white },
-  searchOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: palette.white, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
+  searchOverlay: { ...StyleSheet.absoluteFill, backgroundColor: palette.white, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
   searchInput: { flex: 1, fontFamily: fonts.medium, fontSize: 15, color: palette.gray900, paddingVertical: 8 },
   closeBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: palette.gray100, alignItems: "center", justifyContent: "center" },
   bookingPop: { position: "absolute", top: "100%", left: 16, right: 16, marginTop: 8, zIndex: 100, backgroundColor: palette.white, borderRadius: 24, overflow: "hidden", borderWidth: 1, borderColor: rt.border, elevation: 12 },

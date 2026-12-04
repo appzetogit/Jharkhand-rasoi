@@ -7,11 +7,21 @@ const path = require("path");
 const googleServicesPath = path.join(__dirname, "google-services.json");
 const hasGoogleServices = fs.existsSync(googleServicesPath);
 
+// EAS Update (OTA JS updates without a new AAB). Fill EAS_PROJECT_ID from `npx eas-cli init` — until then updates are off.
+// Local Gradle builds don't get the channel from `eas build`, so it is sent as a request header.
+// runtimeVersion = app `version`: bump `version` whenever native code changes — updates only reach builds with the same runtime.
+const EAS_PROJECT_ID = "";
+const UPDATES_CHANNEL = "production";
+
 module.exports = {
   expo: {
     name: "Jharkhand Rasoi Restaurant",
     slug: "jharkhand-rasoi-restaurant",
     version: "1.0.0",
+    runtimeVersion: { policy: "appVersion" },
+    updates: EAS_PROJECT_ID
+      ? { url: `https://u.expo.dev/${EAS_PROJECT_ID}`, requestHeaders: { "expo-channel-name": UPDATES_CHANNEL }, checkAutomatically: "ON_LOAD", fallbackToCacheTimeout: 0 }
+      : { enabled: false },
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "jharkhandrasoirestaurant",
@@ -24,7 +34,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.restaurant",
-      versionCode: 2,
+      versionCode: 3,
       ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
@@ -58,7 +68,8 @@ module.exports = {
       [
         "expo-image-picker",
         {
-          photosPermission: "Jharkhand Rasoi Restaurant needs photo access to upload dish and restaurant images.",
+          // false: no photo-library permission (Play photo/video policy) — the system photo picker needs none
+          photosPermission: false,
           cameraPermission: "Jharkhand Rasoi Restaurant needs the camera to take dish and restaurant photos.",
         },
       ],
@@ -95,6 +106,6 @@ module.exports = {
       "./plugins/withNoForceDark",
     ],
     experiments: { typedRoutes: false },
-    extra: {},
+    extra: EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {},
   },
 };

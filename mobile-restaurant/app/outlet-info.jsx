@@ -280,7 +280,7 @@ export default function OutletInfoScreen() {
 
 const styles = StyleSheet.create({
   banner: { height: 160, borderRadius: 16, overflow: "hidden", backgroundColor: palette.gray200 },
-  bannerShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.35)" },
+  bannerShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.35)" },
   logo: { width: 64, height: 64, borderRadius: 14, overflow: "hidden", backgroundColor: rt.primarySoft, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: palette.gray200 },
   logoBtn: { alignSelf: "flex-start", marginTop: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: "#bfdbfe", backgroundColor: "#eff6ff" },
   rating: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: palette.green600, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },

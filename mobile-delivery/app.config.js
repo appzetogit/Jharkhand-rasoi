@@ -7,11 +7,21 @@ const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "";
 const gsPath = path.join(__dirname, "google-services.json");
 const hasGoogleServices = fs.existsSync(gsPath) && fs.readFileSync(gsPath, "utf8").includes("com.jharkhandrasoi.delivery");
 
+// EAS Update (OTA JS updates without a new AAB). Fill EAS_PROJECT_ID from `npx eas-cli init` — until then updates are off.
+// Local Gradle builds don't get the channel from `eas build`, so it is sent as a request header.
+// runtimeVersion = app `version`: bump `version` whenever native code changes — updates only reach builds with the same runtime.
+const EAS_PROJECT_ID = "";
+const UPDATES_CHANNEL = "production";
+
 module.exports = {
   expo: {
     name: "Jharkhand Rasoi Delivery",
     slug: "jharkhand-rasoi-delivery",
     version: "1.0.0",
+    runtimeVersion: { policy: "appVersion" },
+    updates: EAS_PROJECT_ID
+      ? { url: `https://u.expo.dev/${EAS_PROJECT_ID}`, requestHeaders: { "expo-channel-name": UPDATES_CHANNEL }, checkAutomatically: "ON_LOAD", fallbackToCacheTimeout: 0 }
+      : { enabled: false },
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "jharkhandrasoidelivery",
@@ -24,7 +34,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.delivery",
-      versionCode: 2,
+      versionCode: 4,
       ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
@@ -44,7 +54,7 @@ module.exports = {
         "android.permission.WAKE_LOCK",
       ],
       // Play policy: no photo/media/storage access. Image picker is only used for the camera (FileProvider, no storage perms).
-      blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
+      blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.SYSTEM_ALERT_WINDOW"],
       config: {
         googleMaps: { apiKey: googleMapsApiKey },
       },
@@ -72,11 +82,12 @@ module.exports = {
       [
         "expo-image-picker",
         {
-          photosPermission: "Jharkhand Rasoi Delivery needs photo access to upload documents.",
+          // false: no photo-library permission (Play photo/video policy) — the system photo picker needs none
+          photosPermission: false,
           cameraPermission: "Jharkhand Rasoi Delivery needs the camera for your shift-start selfie.",
         },
       ],
-      ["expo-audio", { microphonePermission: false }],
+      ["expo-audio", { microphonePermission: false, enableBackgroundPlayback: false, enableBackgroundRecording: false }],
       [
         "expo-build-properties",
         {
@@ -106,6 +117,6 @@ module.exports = {
       "./plugins/withNoForceDark",
     ],
     experiments: { typedRoutes: false },
-    extra: {},
+    extra: EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {},
   },
 };

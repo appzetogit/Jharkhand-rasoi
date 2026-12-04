@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   dishCard: { justifyContent: "space-between", borderRadius: 16, borderWidth: 1, borderColor: "rgba(229,231,235,0.8)", backgroundColor: palette.white, padding: 12, elevation: 1 },
   dishImg: { aspectRatio: 4 / 3, width: "100%", borderRadius: 12, overflow: "hidden", backgroundColor: palette.gray100, marginBottom: 10 },
   vegBadge: { position: "absolute", top: 8, left: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.95)", padding: 4, zIndex: 10 },
-  closedOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.4)", alignItems: "center", justifyContent: "center", zIndex: 10 },
+  closedOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.4)", alignItems: "center", justifyContent: "center", zIndex: 10 },
   closedPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.85)", borderWidth: 1, borderColor: "rgba(255,255,255,0.2)" },
   saveTag: { position: "absolute", bottom: 8, left: 8, borderRadius: 6, backgroundColor: "rgba(5,150,105,0.9)", paddingHorizontal: 6, paddingVertical: 2 },
   footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderTopColor: palette.gray100 },

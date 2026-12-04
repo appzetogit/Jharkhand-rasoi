@@ -141,8 +141,11 @@ function EditProfileScreen() {
   const pick = async (source) => {
     setPhotoPickerOpen(false);
     try {
-      const perm = source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return toast.error(source === "camera" ? "Camera permission denied" : "Photo access denied");
+      // Gallery: the system photo picker needs no permission (Play photo/video policy) — only the camera asks.
+      if (source === "camera") {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) return toast.error("Camera permission denied");
+      }
       const opts = { mediaTypes: ["images"], quality: 0.7, allowsEditing: true, aspect: [1, 1] };
       const res = source === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
       if (!res.canceled && res.assets?.[0]) await processAsset(res.assets[0]);

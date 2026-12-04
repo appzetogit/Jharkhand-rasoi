@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
   preview: { width: 150 },
   previewImgWrap: { height: 120, width: "100%", borderRadius: 16, overflow: "hidden", backgroundColor: palette.gray100 },
   popularTag: { position: "absolute", left: 8, top: 8, backgroundColor: palette.white, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 },
-  closedOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.4)", alignItems: "center", justifyContent: "center" },
+  closedOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.4)", alignItems: "center", justifyContent: "center" },
   closedPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.85)", borderWidth: 1, borderColor: "rgba(255,255,255,0.2)" },
   plus: { position: "absolute", bottom: 8, right: 8, width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: "rgba(254,198,0,0.6)", backgroundColor: palette.white, alignItems: "center", justifyContent: "center", elevation: 2 },
 });
