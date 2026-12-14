@@ -31,7 +31,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.user",
-      versionCode: 3,
+      versionCode: 4,
       googleServicesFile: "./google-services.json",
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",

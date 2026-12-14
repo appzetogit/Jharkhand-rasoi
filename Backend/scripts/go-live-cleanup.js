@@ -1,0 +1,222 @@
+/**
+ * Go-live data cleanup.
+ *
+ * Wipes orders, payments, tickets, logs etc. and removes every customer, restaurant and
+ * delivery partner except the ones registered with KEEP_PHONE. App configuration (admins,
+ * settings, zones, categories, banners, plans, commission rules, offers) is kept.
+ *
+ * Dry run (default) only prints what would be deleted:
+ *   node scripts/go-live-cleanup.js
+ * Real run (dbName must match the connected database, as printed by the dry run):
+ *   node scripts/go-live-cleanup.js --confirm=<dbName>
+ *
+ * Every deleted document is first exported to backups/go-live-cleanup-<timestamp>/<collection>.json (EJSON).
+ * Override the target DB with CLEANUP_MONGO_URI=... if needed.
+ */
+import mongoose from 'mongoose';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { config } from '../src/config/env.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const KEEP_PHONE = '6261387233';
+const PHONE_RE = new RegExp(`${KEEP_PHONE}$`);
+
+// Collections emptied completely.
+const WIPE_ALL = [
+    'food_orders',
+    'payment_food_transactions',
+    'payment_transactions',
+    'payment_intents',
+    'payment_webhook_events',
+    'payment_reconciliation_reports',
+    'payment_job_locks',
+    'payment_payout_accounts',
+    'payment_restaurant_withdrawals',
+    'food_restaurant_adjustments',
+    'payment_delivery_withdrawals',
+    'payment_delivery_cash_deposits',
+    'payment_delivery_bonus_transactions',
+    'food_earning_addon_history',
+    'food_referral_logs',
+    'food_offer_usages',
+    'food_support_tickets',
+    'food_restaurant_support_tickets',
+    'food_delivery_support_tickets',
+    'food_notifications',
+    'food_notification_broadcasts',
+    'food_delivery_location_logs',
+    'food_dining_bookings',
+    'food_dining_requests',
+    'food_safety_emergency_reports',
+    'food_feedback_experiences',
+    'account_deletions',
+    'food_user_subscriptions',
+    'food_franchise_daily_reports',
+    'food_franchise_stocks',
+    'food_otps',
+    'food_refresh_tokens',
+    'food_admin_reset_otps',
+    'food_delivery_acceptance_locks',
+    // Legacy money collections (older schema, may still exist in older databases).
+    'food_transactions',
+    'food_restaurant_withdrawals',
+    'food_delivery_withdrawals',
+    'food_delivery_bonus_transactions',
+    'food_delivery_cash_deposits',
+    'food_price_adjustment_logs',
+    'transactions',
+    'payments',
+    'refunds',
+    'settlements',
+];
+
+// Legacy wallets: [collection, owner field, keep-ids key, fields zeroed on the kept wallet].
+const LEGACY_WALLETS = [
+    ['food_user_wallets', 'userId', 'users', ['balance', 'balancePaise', 'referralEarnings', 'referralEarningsPaise', 'totalAdded', 'totalSpent']],
+    ['food_restaurant_wallets', 'restaurantId', 'restaurants', ['balance', 'lockedAmount', 'totalEarnings', 'totalSettled']],
+    ['food_delivery_wallets', 'deliveryPartnerId', 'partners', ['balance', 'lockedAmount', 'cashInHand', 'totalEarnings', 'totalBonus', 'totalSettled', 'totalDeliveries']],
+];
+
+// Collections whose docs belong to a restaurant: docs of removed restaurants are deleted.
+const BY_RESTAURANT = [
+    ['food_restaurant_menus', ['restaurantId']],
+    ['food_restaurant_commissions', ['restaurantId']],
+    ['food_items', ['restaurantId']],
+    ['food_addons', ['restaurantId']],
+    ['food_combos', ['restaurantId']],
+    ['food_restaurant_outlet_timings', ['restaurantId']],
+    ['payment_restaurant_commissions', ['restaurantId']],
+    ['food_dining_restaurants', ['restaurantId']],
+    ['food_gourmet_restaurants', ['restaurantId']],
+    ['appintroads', ['restaurantId']],
+    ['food_offers', ['restaurantId']],
+    ['promocodes', ['restaurantId']],
+    ['food_categories', ['restaurantId', 'createdByRestaurantId']],
+];
+
+// Array fields holding restaurant ids: removed restaurants are pulled out, the doc stays.
+const PULL_RESTAURANT_IDS = [
+    ['food_hero_banners', 'linkedRestaurantIds'],
+    ['food_dining_categories', 'restaurantIds'],
+    ['food_landing_settings', 'recommendedRestaurantIds'],
+];
+
+const KNOWN = new Set([
+    ...WIPE_ALL, ...BY_RESTAURANT.map(([c]) => c), ...PULL_RESTAURANT_IDS.map(([c]) => c), ...LEGACY_WALLETS.map(([c]) => c),
+    'food_admin_wallets', 'food_users', 'payment_user_wallets', 'food_restaurants', 'food_delivery_partners',
+]);
+
+const confirmArg = process.argv.find((a) => a.startsWith('--confirm='));
+const confirmDb = confirmArg ? confirmArg.split('=')[1] : null;
+
+const idVariants = (ids) => ids.flatMap((id) => [id, String(id)]);
+const notKept = (field, keptIds) => ({ [field]: { $exists: true, $nin: [null, '', ...idVariants(keptIds)] } });
+
+async function main() {
+    const uri = process.env.CLEANUP_MONGO_URI || config.mongodbUri;
+    if (!uri) throw new Error('No Mongo URI: set CLEANUP_MONGO_URI or the backend .env');
+    await mongoose.connect(uri);
+    const db = mongoose.connection.db;
+    const dbName = db.databaseName;
+    const host = uri.replace(/\/\/[^@]*@/, '//<credentials>@').split('/')[2];
+    const dryRun = confirmDb !== dbName;
+    if (confirmDb && confirmDb !== dbName) throw new Error(`--confirm=${confirmDb} does not match connected DB "${dbName}"`);
+
+    console.log(`\nDatabase: ${dbName} @ ${host}`);
+    console.log(dryRun ? 'MODE: DRY RUN (nothing is changed)\n' : 'MODE: DELETING\n');
+
+    const existing = new Set((await db.listCollections().toArray()).map((c) => c.name));
+    const col = (name) => db.collection(name);
+
+    const keptUsers = await col('food_users').find({ phone: PHONE_RE }, { projection: { name: 1, phone: 1 } }).toArray();
+    const keptRestaurants = await col('food_restaurants').find(
+        { $or: [{ ownerPhoneLast10: KEEP_PHONE }, { ownerPhone: PHONE_RE }, { primaryContactNumber: PHONE_RE }] },
+        { projection: { restaurantName: 1, ownerPhone: 1 } },
+    ).toArray();
+    const keptPartners = await col('food_delivery_partners').find({ phone: PHONE_RE }, { projection: { name: 1, phone: 1 } }).toArray();
+
+    console.log('KEEPING:');
+    console.log('  customers:        ', keptUsers.map((u) => `${u.name || '-'} (${u.phone})`).join(', ') || 'NONE FOUND');
+    console.log('  restaurants:      ', keptRestaurants.map((r) => `${r.restaurantName || '-'} (${r.ownerPhone})`).join(', ') || 'NONE FOUND');
+    console.log('  delivery partners:', keptPartners.map((p) => `${p.name || '-'} (${p.phone})`).join(', ') || 'NONE FOUND');
+    console.log('');
+
+    const userIds = keptUsers.map((d) => d._id);
+    const restaurantIds = keptRestaurants.map((d) => d._id);
+    const partnerIds = keptPartners.map((d) => d._id);
+
+    const backupDir = path.resolve(__dirname, '../backups', `go-live-cleanup-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+    const { EJSON } = mongoose.mongo.BSON;
+    const removeMatching = async (name, filter) => {
+        if (!existing.has(name)) return;
+        const count = await col(name).countDocuments(filter);
+        console.log(`  ${dryRun ? 'would delete' : 'deleting'} ${String(count).padStart(7)}  ${name}`);
+        if (dryRun || count === 0) return;
+        fs.mkdirSync(backupDir, { recursive: true });
+        const docs = await col(name).find(filter).toArray();
+        fs.appendFileSync(path.join(backupDir, `${name}.json`), EJSON.stringify(docs, { relaxed: false }));
+        await col(name).deleteMany({ _id: { $in: docs.map((d) => d._id) } });
+    };
+
+    console.log('DELETE ALL:');
+    for (const name of WIPE_ALL) await removeMatching(name, {});
+
+    console.log('\nDELETE EXCEPT KEPT ACCOUNTS:');
+    await removeMatching('food_users', { _id: { $nin: userIds } });
+    await removeMatching('payment_user_wallets', { userId: { $nin: idVariants(userIds) } });
+    await removeMatching('food_restaurants', { _id: { $nin: restaurantIds } });
+    await removeMatching('food_delivery_partners', { _id: { $nin: partnerIds } });
+    const keptBy = { users: userIds, restaurants: restaurantIds, partners: partnerIds };
+    for (const [name, field, keepKey] of LEGACY_WALLETS) {
+        await removeMatching(name, { [field]: { $nin: idVariants(keptBy[keepKey]) } });
+    }
+    for (const [name, fields] of BY_RESTAURANT) {
+        await removeMatching(name, fields.length === 1 ? notKept(fields[0], restaurantIds) : { $or: fields.map((f) => notKept(f, restaurantIds)) });
+    }
+
+    console.log('\nUNLINK REMOVED RESTAURANTS:');
+    for (const [name, field] of PULL_RESTAURANT_IDS) {
+        if (!existing.has(name)) continue;
+        const filter = { [field]: { $elemMatch: { $nin: idVariants(restaurantIds) } } };
+        const count = await col(name).countDocuments(filter);
+        console.log(`  ${dryRun ? 'would update' : 'updating'} ${String(count).padStart(7)}  ${name}.${field}`);
+        if (!dryRun && count) await col(name).updateMany({}, { $pull: { [field]: { $nin: idVariants(restaurantIds) } } });
+    }
+
+    console.log('\nRESET KEPT ACCOUNTS (wallet ₹0, referrals, ratings, subscription):');
+    if (!dryRun) {
+        await col('payment_user_wallets').updateMany({}, { $set: { balancePaise: 0, referralEarningsPaise: 0 } });
+        await col('food_users').updateMany({}, {
+            $set: {
+                referralCount: 0, referredBy: null, isSubscribed: false, subscriptionPlanId: null,
+                subscriptionPlanName: '', subscriptionBadge: '', subscriptionPriority: 0, subscriptionExpiresAt: null,
+            },
+        });
+        await col('food_restaurants').updateMany({}, { $set: { rating: 0, totalRatings: 0 } });
+        await col('food_delivery_partners').updateMany({}, { $set: { referralCount: 0, referredBy: null, rating: 0, totalRatings: 0 } });
+        await col('food_delivery_partners').updateMany(notKept('restaurantId', restaurantIds), { $set: { restaurantId: null } });
+        for (const [name, , , zeroFields] of LEGACY_WALLETS) {
+            for (const f of zeroFields) await col(name).updateMany({ [f]: { $exists: true } }, { $set: { [f]: 0 } });
+        }
+        for (const f of ['balance', 'totalRevenue', 'totalPayouts', 'totalRefunds']) {
+            await col('food_admin_wallets').updateMany({ [f]: { $exists: true } }, { $set: { [f]: 0 } });
+        }
+        console.log('  done');
+    } else {
+        console.log('  (skipped in dry run)');
+    }
+
+    const untouched = [...existing].filter((n) => !KNOWN.has(n) && !n.startsWith('system.')).sort();
+    const counts = await Promise.all(untouched.map((n) => col(n).estimatedDocumentCount()));
+    console.log('\nNOT TOUCHED (settings / config / unknown):');
+    untouched.forEach((n, i) => console.log(`  ${String(counts[i]).padStart(7)}  ${n}`));
+
+    if (dryRun) console.log(`\nDry run only. To delete for real:\n  node scripts/go-live-cleanup.js --confirm=${dbName}\n`);
+    else console.log(`\nDone. Backup of deleted documents: ${backupDir}\n`);
+}
+
+main()
+    .catch((err) => { console.error('\nFAILED:', err.message); process.exitCode = 1; })
+    .finally(() => mongoose.disconnect());

@@ -70,7 +70,7 @@ export function RestaurantNotificationProvider({ children }) {
 
   // Sound player (plays even when the phone is on silent? Android: follows media volume)
   useEffect(() => {
-    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: "duckOthers" }).catch(() => {});
+    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false, interruptionMode: "duckOthers" }).catch(() => {});
     try {
       playerRef.current = createAudioPlayer(ringSound);
       playerRef.current.volume = 1;

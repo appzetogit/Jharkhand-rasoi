@@ -34,7 +34,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.restaurant",
-      versionCode: 3,
+      versionCode: 4,
       ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
@@ -52,7 +52,7 @@ module.exports = {
         "android.permission.ACCESS_FINE_LOCATION",
       ],
       // Play policy: no photo/media/storage access; location is foreground-only (Zone Setup). Image picker is only used for the camera (FileProvider, no storage perms).
-      blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
+      blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.SYSTEM_ALERT_WINDOW"],
     },
     plugins: [
       "expo-router",
@@ -75,7 +75,7 @@ module.exports = {
       ],
       [
         "expo-audio",
-        { microphonePermission: false },
+        { microphonePermission: false, enableBackgroundPlayback: false, enableBackgroundRecording: false },
       ],
       [
         "expo-build-properties",

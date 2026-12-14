@@ -41,11 +41,11 @@ export const resolveRazorpayKeys = () => {
     const testModeFlag = readEnvFlag('RAZORPAY_TEST_MODE');
     const explicitKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
 
-    const liveKeyId = process.env.RAZORPAY_LIVE_KEY_ID || 'rzp_live_Tu71kQFx3AofXH';
-    const liveKeySecret = process.env.RAZORPAY_LIVE_KEY_SECRET || 'ixU3NeYyW5A6sXdzeC3GY090';
+    const liveKeyId = process.env.RAZORPAY_LIVE_KEY_ID || '';
+    const liveKeySecret = process.env.RAZORPAY_LIVE_KEY_SECRET || '';
 
-    const testKeyId = process.env.RAZORPAY_TEST_KEY_ID || 'rzp_test_SbjooFQK8nvU6V';
-    const testKeySecret = process.env.RAZORPAY_TEST_KEY_SECRET || 'Av7Mz5DBxwD5C6sUGw66qAGE';
+    const testKeyId = process.env.RAZORPAY_TEST_KEY_ID || '';
+    const testKeySecret = process.env.RAZORPAY_TEST_KEY_SECRET || '';
 
     // Only switch to LIVE mode if explicitly configured via RAZORPAY_MODE=live
     const isLive = razorpayMode === 'live' && testModeFlag !== true;
