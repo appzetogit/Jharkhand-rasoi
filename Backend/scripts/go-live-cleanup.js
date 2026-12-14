@@ -9,6 +9,7 @@
  *   node scripts/go-live-cleanup.js
  * Real run (dbName must match the connected database, as printed by the dry run):
  *   node scripts/go-live-cleanup.js --confirm=<dbName>
+ * Restaurant kept (must be registered with KEEP_PHONE): --restaurant="Birsa Biryani" (default)
  *
  * Every deleted document is first exported to backups/go-live-cleanup-<timestamp>/<collection>.json (EJSON).
  * Override the target DB with CLEANUP_MONGO_URI=... if needed.
@@ -108,8 +109,14 @@ const KNOWN = new Set([
     'food_admin_wallets', 'food_users', 'payment_user_wallets', 'food_restaurants', 'food_delivery_partners',
 ]);
 
-const confirmArg = process.argv.find((a) => a.startsWith('--confirm='));
-const confirmDb = confirmArg ? confirmArg.split('=')[1] : null;
+const argValue = (name) => {
+    const arg = process.argv.find((a) => a.startsWith(`--${name}=`));
+    return arg ? arg.slice(name.length + 3).trim() : null;
+};
+const confirmDb = argValue('confirm');
+// Restaurant kept among those registered with KEEP_PHONE (several may share the number).
+const keepRestaurantName = argValue('restaurant') || 'Birsa Biryani';
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const idVariants = (ids) => ids.flatMap((id) => [id, String(id)]);
 const notKept = (field, keptIds) => ({ [field]: { $exists: true, $nin: [null, '', ...idVariants(keptIds)] } });
@@ -132,7 +139,10 @@ async function main() {
 
     const keptUsers = await col('food_users').find({ phone: PHONE_RE }, { projection: { name: 1, phone: 1 } }).toArray();
     const keptRestaurants = await col('food_restaurants').find(
-        { $or: [{ ownerPhoneLast10: KEEP_PHONE }, { ownerPhone: PHONE_RE }, { primaryContactNumber: PHONE_RE }] },
+        {
+            $or: [{ ownerPhoneLast10: KEEP_PHONE }, { ownerPhone: PHONE_RE }, { primaryContactNumber: PHONE_RE }],
+            restaurantName: new RegExp(`^\\s*${escapeRegex(keepRestaurantName)}\\s*$`, 'i'),
+        },
         { projection: { restaurantName: 1, ownerPhone: 1 } },
     ).toArray();
     const keptPartners = await col('food_delivery_partners').find({ phone: PHONE_RE }, { projection: { name: 1, phone: 1 } }).toArray();
@@ -142,6 +152,21 @@ async function main() {
     console.log('  restaurants:      ', keptRestaurants.map((r) => `${r.restaurantName || '-'} (${r.ownerPhone})`).join(', ') || 'NONE FOUND');
     console.log('  delivery partners:', keptPartners.map((p) => `${p.name || '-'} (${p.phone})`).join(', ') || 'NONE FOUND');
     console.log('');
+
+    const missing = [
+        !keptUsers.length && 'customer',
+        keptRestaurants.length !== 1 && `exactly one restaurant "${keepRestaurantName}" (found ${keptRestaurants.length})`,
+        !keptPartners.length && 'delivery partner',
+    ].filter(Boolean);
+    if (missing.length) {
+        const sameNumber = await col('food_restaurants').find(
+            { $or: [{ ownerPhoneLast10: KEEP_PHONE }, { ownerPhone: PHONE_RE }] }, { projection: { restaurantName: 1 } },
+        ).toArray();
+        console.log(`Restaurants registered with ${KEEP_PHONE}: ${sameNumber.map((r) => r.restaurantName).join(', ') || 'none'}`);
+        const msg = `Could not find ${missing.join(', ')} with phone ${KEEP_PHONE}`;
+        if (!dryRun) throw new Error(`${msg}. Nothing was deleted.`);
+        console.log(`WARNING: ${msg}. A real run will refuse to delete.\n`);
+    }
 
     const userIds = keptUsers.map((d) => d._id);
     const restaurantIds = keptRestaurants.map((d) => d._id);
