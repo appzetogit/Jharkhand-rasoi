@@ -81,9 +81,13 @@ const transformOrderForTracking = (o, prev = null, explicitCoords = null, explic
     items: o?.items?.map((i) => ({ name: i.name, variantName: i.variantName || "", isCombo: i.isCombo === true, comboItems: Array.isArray(i.comboItems) ? i.comboItems : [], quantity: i.quantity, price: i.price, originalPrice: i.originalPrice ?? i.price })) || prev?.items || [],
     total: o?.pricing?.total || prev?.total || 0,
     status: o?.orderStatus || o?.status || prev?.status || "pending",
-    deliveryPartner: o?.deliveryPartnerId
-      ? { name: o.deliveryPartnerId.name || o.deliveryPartnerId.fullName || "Delivery Partner", phone: o.deliveryPartnerId.phone || o.deliveryPartnerId.phoneNumber || "", avatar: o.deliveryPartnerId.avatar || o.deliveryPartnerId.profilePicture || null }
-      : prev?.deliveryPartner || null,
+    // Backend sends rider details in `deliveryPartner` (deliveryPartnerId is just the id).
+    deliveryPartner: (() => {
+      const p = [o?.deliveryPartner, o?.deliveryPartnerId, o?.dispatch?.deliveryPartnerId]
+        .find((c) => c && typeof c === "object" && (c.name || c.fullName || c.phone || c.phoneNumber));
+      if (!p) return prev?.deliveryPartner || null;
+      return { name: p.name || p.fullName || "Delivery Partner", phone: p.phone || p.phoneNumber || "", avatar: p.avatar || p.profilePhoto || p.profileImage || p.profilePicture || null };
+    })(),
     deliveryPartnerId: o?.deliveryPartnerId?._id || o?.deliveryPartnerId || o?.dispatch?.deliveryPartnerId?._id || o?.dispatch?.deliveryPartnerId || o?.assignmentInfo?.deliveryPartnerId || null,
     dispatch: o?.dispatch || prev?.dispatch || null,
     assignmentInfo: o?.assignmentInfo || prev?.assignmentInfo || null,

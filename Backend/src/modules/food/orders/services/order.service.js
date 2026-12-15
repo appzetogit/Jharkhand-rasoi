@@ -823,6 +823,11 @@ export async function getOrderById(
     if (secret && !["delivered", "cancelled_by_user", "cancelled_by_restaurant", "cancelled_by_admin", "dead"].includes(order.orderStatus)) {
       out.handoverOtp = secret;
     }
+    // Installed user apps read rider name/phone from `deliveryPartnerId.*`; send the populated
+    // partner there too (all user clients already accept an object via `deliveryPartnerId?._id`).
+    if (out.deliveryPartner && typeof out.deliveryPartner === "object" && out.deliveryPartner._id) {
+      out.deliveryPartnerId = out.deliveryPartner;
+    }
     return out;
   }
 

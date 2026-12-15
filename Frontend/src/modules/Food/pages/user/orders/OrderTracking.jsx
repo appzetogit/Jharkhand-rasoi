@@ -374,11 +374,18 @@ const transformOrderForTracking = (apiOrder, previousOrder = null, explicitResta
     total: apiOrder?.pricing?.total || previousOrder?.total || 0,
     // Backend canonical field is orderStatus; keep legacy `status` for UI compatibility.
     status: apiOrder?.orderStatus || apiOrder?.status || previousOrder?.status || 'pending',
-    deliveryPartner: apiOrder?.deliveryPartnerId ? {
-      name: apiOrder.deliveryPartnerId.name || apiOrder.deliveryPartnerId.fullName || 'Delivery Partner',
-      phone: apiOrder.deliveryPartnerId.phone || apiOrder.deliveryPartnerId.phoneNumber || '',
-      avatar: apiOrder.deliveryPartnerId.avatar || apiOrder.deliveryPartnerId.profilePicture || null
-    } : (previousOrder?.deliveryPartner || null),
+    // Backend sends rider details in `deliveryPartner` (deliveryPartnerId is just the id);
+    // fall back to a populated deliveryPartnerId / dispatch.deliveryPartnerId for older payloads.
+    deliveryPartner: (() => {
+      const p = [apiOrder?.deliveryPartner, apiOrder?.deliveryPartnerId, apiOrder?.dispatch?.deliveryPartnerId]
+        .find((c) => c && typeof c === 'object' && (c.name || c.fullName || c.phone || c.phoneNumber));
+      if (!p) return previousOrder?.deliveryPartner || null;
+      return {
+        name: p.name || p.fullName || 'Delivery Partner',
+        phone: p.phone || p.phoneNumber || '',
+        avatar: p.avatar || p.profilePhoto || p.profileImage || p.profilePicture || null
+      };
+    })(),
     deliveryPartnerId: apiOrder?.deliveryPartnerId?._id || apiOrder?.deliveryPartnerId || apiOrder?.dispatch?.deliveryPartnerId?._id || apiOrder?.dispatch?.deliveryPartnerId || apiOrder?.assignmentInfo?.deliveryPartnerId || null,
     dispatch: apiOrder?.dispatch || previousOrder?.dispatch || null,
     assignmentInfo: apiOrder?.assignmentInfo || previousOrder?.assignmentInfo || null,

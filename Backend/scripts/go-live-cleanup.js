@@ -10,6 +10,7 @@
  * Real run (dbName must match the connected database, as printed by the dry run):
  *   node scripts/go-live-cleanup.js --confirm=<dbName>
  * Restaurant kept (must be registered with KEEP_PHONE): --restaurant="Birsa Biryani" (default)
+ * Everything created since --keep-since=YYYY-MM-DD (IST, default today) is kept.
  *
  * Every deleted document is first exported to backups/go-live-cleanup-<timestamp>/<collection>.json (EJSON).
  * Override the target DB with CLEANUP_MONGO_URI=... if needed.
@@ -121,6 +122,14 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const idVariants = (ids) => ids.flatMap((id) => [id, String(id)]);
 const notKept = (field, keptIds) => ({ [field]: { $exists: true, $nin: [null, '', ...idVariants(keptIds)] } });
 
+// Data created on/after this IST date is never deleted (default: today in IST).
+const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+const keepSinceDate = argValue('keep-since') || todayIst;
+const keepSince = new Date(`${keepSinceDate}T00:00:00+05:30`);
+if (Number.isNaN(keepSince.getTime())) throw new Error('--keep-since must be YYYY-MM-DD');
+
+const numericFields = (d) => JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k, v]) => typeof v === 'number' && k !== '__v')));
+
 async function main() {
     const uri = process.env.CLEANUP_MONGO_URI || config.mongodbUri;
     if (!uri) throw new Error('No Mongo URI: set CLEANUP_MONGO_URI or the backend .env');
@@ -132,10 +141,16 @@ async function main() {
     if (confirmDb && confirmDb !== dbName) throw new Error(`--confirm=${confirmDb} does not match connected DB "${dbName}"`);
 
     console.log(`\nDatabase: ${dbName} @ ${host}`);
-    console.log(dryRun ? 'MODE: DRY RUN (nothing is changed)\n' : 'MODE: DELETING\n');
+    console.log(dryRun ? 'MODE: DRY RUN (nothing is changed)' : 'MODE: DELETING');
+    console.log(`Keeping everything created since ${keepSinceDate} 00:00 IST\n`);
 
     const existing = new Set((await db.listCollections().toArray()).map((c) => c.name));
     const col = (name) => db.collection(name);
+    const keepSinceOid = mongoose.Types.ObjectId.createFromTime(Math.floor(keepSince.getTime() / 1000));
+    const newConditions = [{ createdAt: { $gte: keepSince } }, { _id: { $gte: keepSinceOid } }];
+    const isNew = { $or: newConditions };
+    const isOld = { $nor: newConditions };
+    const newIds = async (name) => (existing.has(name) ? (await col(name).find(isNew, { projection: { _id: 1 } }).toArray()).map((d) => d._id) : []);
 
     const keptUsers = await col('food_users').find({ phone: PHONE_RE }, { projection: { name: 1, phone: 1 } }).toArray();
     const keptRestaurants = await col('food_restaurants').find(
@@ -151,7 +166,6 @@ async function main() {
     console.log('  customers:        ', keptUsers.map((u) => `${u.name || '-'} (${u.phone})`).join(', ') || 'NONE FOUND');
     console.log('  restaurants:      ', keptRestaurants.map((r) => `${r.restaurantName || '-'} (${r.ownerPhone})`).join(', ') || 'NONE FOUND');
     console.log('  delivery partners:', keptPartners.map((p) => `${p.name || '-'} (${p.phone})`).join(', ') || 'NONE FOUND');
-    console.log('');
 
     const missing = [
         !keptUsers.length && 'customer',
@@ -168,27 +182,36 @@ async function main() {
         console.log(`WARNING: ${msg}. A real run will refuse to delete.\n`);
     }
 
-    const userIds = keptUsers.map((d) => d._id);
-    const restaurantIds = keptRestaurants.map((d) => d._id);
-    const partnerIds = keptPartners.map((d) => d._id);
+    // Accounts created since keepSince survive too, so their linked data must survive with them.
+    const todayUsers = await newIds('food_users');
+    const todayRestaurants = await newIds('food_restaurants');
+    const todayPartners = await newIds('food_delivery_partners');
+    console.log(`  + created today: ${todayUsers.length} customers, ${todayRestaurants.length} restaurants, ${todayPartners.length} delivery partners\n`);
+    const userIds = [...keptUsers.map((d) => d._id), ...todayUsers];
+    const restaurantIds = [...keptRestaurants.map((d) => d._id), ...todayRestaurants];
+    const partnerIds = [...keptPartners.map((d) => d._id), ...todayPartners];
 
     const backupDir = path.resolve(__dirname, '../backups', `go-live-cleanup-${new Date().toISOString().replace(/[:.]/g, '-')}`);
     const { EJSON } = mongoose.mongo.BSON;
     const removeMatching = async (name, filter) => {
         if (!existing.has(name)) return;
-        const count = await col(name).countDocuments(filter);
-        console.log(`  ${dryRun ? 'would delete' : 'deleting'} ${String(count).padStart(7)}  ${name}`);
+        const oldFilter = { $and: [filter, isOld] };
+        const [count, keptToday] = await Promise.all([
+            col(name).countDocuments(oldFilter),
+            col(name).countDocuments({ $and: [filter, isNew] }),
+        ]);
+        console.log(`  ${dryRun ? 'would delete' : 'deleting'} ${String(count).padStart(7)}  ${name}${keptToday ? `   (keeping ${keptToday} from today)` : ''}`);
         if (dryRun || count === 0) return;
         fs.mkdirSync(backupDir, { recursive: true });
-        const docs = await col(name).find(filter).toArray();
-        fs.appendFileSync(path.join(backupDir, `${name}.json`), EJSON.stringify(docs, { relaxed: false }));
+        const docs = await col(name).find(oldFilter).toArray();
+        fs.writeFileSync(path.join(backupDir, `${name}.json`), EJSON.stringify(docs, { relaxed: false }));
         await col(name).deleteMany({ _id: { $in: docs.map((d) => d._id) } });
     };
 
-    console.log('DELETE ALL:');
+    console.log('DELETE ALL (except today):');
     for (const name of WIPE_ALL) await removeMatching(name, {});
 
-    console.log('\nDELETE EXCEPT KEPT ACCOUNTS:');
+    console.log('\nDELETE EXCEPT KEPT ACCOUNTS (and except today):');
     await removeMatching('food_users', { _id: { $nin: userIds } });
     await removeMatching('payment_user_wallets', { userId: { $nin: idVariants(userIds) } });
     await removeMatching('food_restaurants', { _id: { $nin: restaurantIds } });
@@ -209,28 +232,23 @@ async function main() {
         console.log(`  ${dryRun ? 'would update' : 'updating'} ${String(count).padStart(7)}  ${name}.${field}`);
         if (!dryRun && count) await col(name).updateMany({}, { $pull: { [field]: { $nin: idVariants(restaurantIds) } } });
     }
-
-    console.log('\nRESET KEPT ACCOUNTS (wallet ₹0, referrals, ratings, subscription):');
     if (!dryRun) {
-        await col('payment_user_wallets').updateMany({}, { $set: { balancePaise: 0, referralEarningsPaise: 0 } });
-        await col('food_users').updateMany({}, {
-            $set: {
-                referralCount: 0, referredBy: null, isSubscribed: false, subscriptionPlanId: null,
-                subscriptionPlanName: '', subscriptionBadge: '', subscriptionPriority: 0, subscriptionExpiresAt: null,
-            },
-        });
-        await col('food_restaurants').updateMany({}, { $set: { rating: 0, totalRatings: 0 } });
-        await col('food_delivery_partners').updateMany({}, { $set: { referralCount: 0, referredBy: null, rating: 0, totalRatings: 0 } });
         await col('food_delivery_partners').updateMany(notKept('restaurantId', restaurantIds), { $set: { restaurantId: null } });
-        for (const [name, , , zeroFields] of LEGACY_WALLETS) {
-            for (const f of zeroFields) await col(name).updateMany({ [f]: { $exists: true } }, { $set: { [f]: 0 } });
-        }
-        for (const f of ['balance', 'totalRevenue', 'totalPayouts', 'totalRefunds']) {
-            await col('food_admin_wallets').updateMany({ [f]: { $exists: true } }, { $set: { [f]: 0 } });
-        }
-        console.log('  done');
-    } else {
-        console.log('  (skipped in dry run)');
+    }
+
+    // Balances are reported, not reset, so today's real money is never touched.
+    console.log('\nBALANCES LEFT ON KEPT ACCOUNTS (not changed):');
+    const walletChecks = [
+        ['payment_user_wallets', 'userId', keptUsers], ['food_user_wallets', 'userId', keptUsers],
+        ['food_restaurant_wallets', 'restaurantId', keptRestaurants], ['food_delivery_wallets', 'deliveryPartnerId', keptPartners],
+    ];
+    for (const [name, field, owners] of walletChecks) {
+        if (!existing.has(name) || !owners.length) continue;
+        const docs = await col(name).find({ [field]: { $in: idVariants(owners.map((o) => o._id)) } }).toArray();
+        docs.forEach((d) => console.log(`  ${name}: ${numericFields(d)}`));
+    }
+    if (existing.has('food_admin_wallets')) {
+        (await col('food_admin_wallets').find().toArray()).forEach((d) => console.log(`  food_admin_wallets: ${numericFields(d)}`));
     }
 
     const untouched = [...existing].filter((n) => !KNOWN.has(n) && !n.startsWith('system.')).sort();
