@@ -594,6 +594,7 @@ export async function updateFood(req, res, next) {
         if (!updated) {
             return res.status(404).json({ success: false, message: 'Food not found' });
         }
+        try { await invalidateCache('foods:*'); } catch (e) {}
         res.status(200).json({ success: true, message: 'Food updated successfully', data: { food: updated } });
     } catch (error) {
         next(error);

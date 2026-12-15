@@ -29,6 +29,7 @@ const createFoodForm = () => ({
   foodType: "Non-Veg",
   isAvailable: true,
   isRecommended: false,
+  isFeaturedNearby: false,
   preparationTime: "",
 })
 
@@ -158,6 +159,7 @@ export default function FoodsList() {
               preparationTime: f.preparationTime || "",
               isAvailable: f.isAvailable !== false,
               isRecommended: f.isRecommended === true,
+              isFeaturedNearby: f.isFeaturedNearby === true,
               createdAt: f.createdAt,
               updatedAt: f.updatedAt,
             }))
@@ -299,6 +301,7 @@ export default function FoodsList() {
       foodType: String(food.foodType || "Non-Veg"),
       isAvailable: food.isAvailable !== false,
       isRecommended: food.isRecommended === true,
+      isFeaturedNearby: food.isFeaturedNearby === true,
       preparationTime: String(food.preparationTime || ""),
     })
     setSelectedImageFile(null)
@@ -488,6 +491,7 @@ export default function FoodsList() {
         foodType: foodForm.foodType === "Veg" ? "Veg" : "Non-Veg",
         isAvailable: foodForm.isAvailable !== false,
         isRecommended: foodForm.isRecommended === true,
+        isFeaturedNearby: foodForm.isFeaturedNearby === true,
         preparationTime: String(foodForm.preparationTime || "").trim(),
       }
 
@@ -1104,6 +1108,16 @@ export default function FoodsList() {
                       onChange={(e) => setFoodForm((prev) => ({ ...prev, isRecommended: e.target.checked }))}
                     />
                     Recommended
+                  </label>
+                )}
+                {foodFormMode === "edit" && (
+                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={foodForm.isFeaturedNearby}
+                      onChange={(e) => setFoodForm((prev) => ({ ...prev, isFeaturedNearby: e.target.checked }))}
+                    />
+                    Show in Popular Dishes Nearby
                   </label>
                 )}
               </div>

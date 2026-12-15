@@ -3335,6 +3335,7 @@ export async function getFoods(query) {
         foodType: f.foodType || 'Non-Veg',
         isAvailable: f.isAvailable !== false,
         isRecommended: f.isRecommended === true,
+        isFeaturedNearby: f.isFeaturedNearby === true,
         preparationTime: f.preparationTime || '',
         approvalStatus: f.approvalStatus || 'approved',
         createdAt: f.createdAt,
@@ -3537,6 +3538,9 @@ export async function updateFood(id, body) {
     if (body.isAvailable !== undefined) doc.isAvailable = body.isAvailable !== false;
     if (body.isRecommended !== undefined) {
         doc.isRecommended = parseBooleanLike(body.isRecommended, 'isRecommended');
+    }
+    if (body.isFeaturedNearby !== undefined) {
+        doc.isFeaturedNearby = parseBooleanLike(body.isFeaturedNearby, 'isFeaturedNearby');
     }
     if (body.preparationTime !== undefined) doc.preparationTime = String(body.preparationTime || '').trim();
     if (body.categoryId !== undefined || body.categoryName !== undefined || body.category !== undefined || body.foodType !== undefined) {

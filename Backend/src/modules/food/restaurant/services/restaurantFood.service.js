@@ -608,6 +608,15 @@ export async function listPublicApprovedFoods(query = {}) {
         filter.restaurantId = { $in: zoneRestaurants };
     }
 
+    // Home "Popular Dishes Nearby": if admin has pinned dishes (isFeaturedNearby) in this zone,
+    // show only those. Installed apps call this with `limit=16` and no page, so that request
+    // shape is treated as the home section; newer clients can pass `featured=1`.
+    const wantsFeatured = ['1', 'true'].includes(String(query.featured || '').toLowerCase())
+        || (Number(query.limit) === 16 && !query.page);
+    if (wantsFeatured && await FoodItem.exists({ ...filter, isFeaturedNearby: true })) {
+        filter.isFeaturedNearby = true;
+    }
+
     const [list, total] = await Promise.all([
         FoodItem.find(filter)
             .sort({ createdAt: -1 })
