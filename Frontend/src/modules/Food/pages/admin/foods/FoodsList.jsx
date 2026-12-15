@@ -1091,8 +1091,8 @@ export default function FoodsList() {
                   </div>
                 </div>
               ) : null}
-              <div className="flex items-center gap-6 pt-7">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-3 pt-7">
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700 whitespace-nowrap">
                   <input
                     type="checkbox"
                     checked={foodForm.isAvailable}
@@ -1101,7 +1101,7 @@ export default function FoodsList() {
                   Available
                 </label>
                 {foodFormMode === "edit" && (
-                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <label className="inline-flex items-center gap-2 text-sm text-slate-700 whitespace-nowrap">
                     <input
                       type="checkbox"
                       checked={foodForm.isRecommended}
@@ -1111,7 +1111,7 @@ export default function FoodsList() {
                   </label>
                 )}
                 {foodFormMode === "edit" && (
-                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <label className="inline-flex items-center gap-2 text-sm text-slate-700 whitespace-nowrap">
                     <input
                       type="checkbox"
                       checked={foodForm.isFeaturedNearby}
