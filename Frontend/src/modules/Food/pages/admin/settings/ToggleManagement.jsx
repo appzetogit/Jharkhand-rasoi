@@ -5,6 +5,7 @@ import { adminAPI } from "@food/api";
 import { setCachedSettings } from "@food/utils/businessSettings";
 
 const TOGGLE_LABELS = {
+  onlinePaymentEnabled: "Online payment",
   onlinePaymentOnly: "Online payment only",
   maintenanceMode: "Maintenance mode",
   customerRegistration: "Customer registration",
@@ -17,6 +18,7 @@ export default function ToggleManagement() {
   const [savingField, setSavingField] = useState(null);
 
   const [toggles, setToggles] = useState({
+    onlinePaymentEnabled: true,
     onlinePaymentOnly: false,
     maxCodAmount: 0,
     maintenanceMode: false,
@@ -43,6 +45,7 @@ export default function ToggleManagement() {
       if (settings) {
         setToggles((prev) => ({
           ...prev,
+          onlinePaymentEnabled: settings.onlinePaymentEnabled !== false,
           onlinePaymentOnly: settings.onlinePaymentOnly || false,
           maxCodAmount: settings.maxCodAmount || 0,
           maintenanceMode: settings.maintenanceMode || false,
@@ -145,6 +148,35 @@ export default function ToggleManagement() {
             <h3 className="text-sm font-semibold text-slate-900 mb-4">System Features</h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="flex items-center justify-between border border-slate-100 p-4 rounded-xl bg-slate-50/50">
+                <div>
+                  <p className="text-sm font-semibold text-slate-800">Online Payment</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {toggles.onlinePaymentEnabled
+                      ? "Customers can pay via UPI, cards and netbanking"
+                      : "Hidden in the user app — only Cash on Delivery and Wallet"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSaving("onlinePaymentEnabled")}
+                  onClick={() => handleToggleChange("onlinePaymentEnabled")}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-60 ${
+                    toggles.onlinePaymentEnabled ? "bg-blue-600" : "bg-slate-200"
+                  }`}
+                >
+                  {isSaving("onlinePaymentEnabled") ? (
+                    <Loader2 className="absolute inset-0 m-auto h-3.5 w-3.5 animate-spin text-white" />
+                  ) : (
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                        toggles.onlinePaymentEnabled ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  )}
+                </button>
+              </div>
+
               <div className="flex items-center justify-between border border-slate-100 p-4 rounded-xl bg-slate-50/50">
                 <div>
                   <p className="text-sm font-semibold text-slate-800">Online Payment Only</p>

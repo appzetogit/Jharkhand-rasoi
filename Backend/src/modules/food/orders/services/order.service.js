@@ -149,7 +149,10 @@ export async function createOrder(userId, dto) {
     .lean();
   if (!restaurant) throw new ValidationError("Restaurant not found");
 
-  const businessSettings = await FoodBusinessSettings.findOne().select('maintenanceMode').lean();
+  const businessSettings = await FoodBusinessSettings.findOne().select('maintenanceMode onlinePaymentEnabled').lean();
+  if (businessSettings?.onlinePaymentEnabled === false && (dto.paymentMethod === "razorpay" || dto.paymentMethod === "card")) {
+    throw new ValidationError('Online payment is currently unavailable. Please choose another payment method.');
+  }
   if (businessSettings?.maintenanceMode) {
     let isIndore = false;
     if (restaurant.zoneId) {

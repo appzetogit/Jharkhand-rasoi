@@ -4,7 +4,7 @@ import { UserSubscription } from '../models/userSubscription.model.js';
 import { FoodUser } from '../../../../core/users/user.model.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
 import { deductWalletBalance, getUserWallet } from '../../user/services/userWallet.service.js';
-import { createRazorpayOrder, getRazorpayKeyId, isRazorpayConfigured, verifyPaymentSignature } from '../../orders/helpers/razorpay.helper.js';
+import { assertOnlinePaymentEnabled, createRazorpayOrder, getRazorpayKeyId, isRazorpayConfigured, verifyPaymentSignature } from '../../orders/helpers/razorpay.helper.js';
 
 /**
  * =====================================================================
@@ -277,6 +277,7 @@ export async function createSubscriptionRazorpayOrder(userId, { planId }) {
     if (price <= 0) {
         throw new ValidationError('This plan is free. You can activate it directly.');
     }
+    await assertOnlinePaymentEnabled();
 
     const amountPaise = Math.round(price * 100);
 

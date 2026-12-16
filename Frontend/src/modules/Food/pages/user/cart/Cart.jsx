@@ -129,6 +129,7 @@ export default function Cart() {
   const [walletBalance, setWalletBalance] = useState(0)
   const [isLoadingWallet, setIsLoadingWallet] = useState(false)
   const [onlinePaymentOnly, setOnlinePaymentOnly] = useState(false)
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(true)
   const [maxCodAmount, setMaxCodAmount] = useState(0)
 
   useEffect(() => {
@@ -139,6 +140,7 @@ export default function Cart() {
           const isOnlineOnly = !!response.data.data.onlinePaymentOnly;
           const codLimit = Number(response.data.data.maxCodAmount) || 0;
           setOnlinePaymentOnly(isOnlineOnly)
+          setOnlinePaymentEnabled(response.data.data.onlinePaymentEnabled !== false)
           setMaxCodAmount(codLimit)
         }
       } catch (error) {
@@ -1185,12 +1187,16 @@ export default function Cart() {
   // Determine if COD should be hidden
   const isCodHidden = onlinePaymentOnly || (maxCodAmount > 0 && total > maxCodAmount) || userProfile?.codEnabled === false
 
-  // Ensure valid payment method is selected
+  const isOnlineHidden = !onlinePaymentEnabled
+
+  // Ensure valid payment method is selected (wallet is the last resort when COD and online are both unavailable)
   useEffect(() => {
     if (isCodHidden && selectedPaymentMethod === "cash") {
-      setSelectedPaymentMethod("razorpay")
+      setSelectedPaymentMethod(isOnlineHidden ? "wallet" : "razorpay")
+    } else if (isOnlineHidden && selectedPaymentMethod === "razorpay") {
+      setSelectedPaymentMethod(isCodHidden ? "wallet" : "cash")
     }
-  }, [isCodHidden, selectedPaymentMethod, total])
+  }, [isCodHidden, isOnlineHidden, selectedPaymentMethod, total])
 
   // Calculate platform pricing comparison savings
   const platformPricingSavings = useMemo(() => {
@@ -3162,7 +3168,7 @@ export default function Cart() {
                       </div>
                     )}
 
-                    {cashlessSavings > 0 && isCodSelected && (
+                    {cashlessSavings > 0 && isCodSelected && !isOnlineHidden && (
                       <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between">
                         <span>💡 Save {RUPEE_SYMBOL}{Number.isInteger(cashlessSavings) ? cashlessSavings : cashlessSavings.toFixed(2)} with Cashless Payment</span>
                         <button
@@ -3706,6 +3712,7 @@ export default function Cart() {
                           icon: <Zap className="w-5 h-5" />,
                           color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/40',
                           badge: 'SECURE',
+                          hidden: isOnlineHidden,
                           priceHint: modeItemTotals ? `Item total ${RUPEE_SYMBOL}${modeItemTotals.prepaid.toFixed(2)}` : null
                         },
                         {

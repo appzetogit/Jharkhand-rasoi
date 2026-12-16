@@ -100,8 +100,11 @@ export async function updateBusinessSettings(req, res, next) {
         
         if (onlinePaymentOnly !== undefined) {
             settings.onlinePaymentOnly = Boolean(onlinePaymentOnly === 'true' || onlinePaymentOnly === true);
+            if (settings.onlinePaymentOnly && settings.onlinePaymentEnabled === false) {
+                return res.status(400).json({ success: false, message: 'Online payment is disabled. Enable it before turning on "Online payment only".' });
+            }
         }
-        
+
         if (maxCodAmount !== undefined) {
             settings.maxCodAmount = Number(maxCodAmount) || 0;
         }
@@ -177,6 +180,7 @@ export async function updateBusinessToggles(req, res, next) {
     try {
         const {
             onlinePaymentOnly,
+            onlinePaymentEnabled,
             maxCodAmount,
             maintenanceMode,
             customerRegistration,
@@ -194,6 +198,13 @@ export async function updateBusinessToggles(req, res, next) {
 
         if (onlinePaymentOnly !== undefined) {
             settings.onlinePaymentOnly = Boolean(onlinePaymentOnly);
+        }
+        if (onlinePaymentEnabled !== undefined) {
+            settings.onlinePaymentEnabled = Boolean(onlinePaymentEnabled);
+        }
+        // Both off would leave customers with no way to pay (COD hidden + Razorpay off)
+        if (settings.onlinePaymentOnly && settings.onlinePaymentEnabled === false) {
+            return res.status(400).json({ success: false, message: 'Turn off "Online payment only" before disabling online payment.' });
         }
         if (maxCodAmount !== undefined) {
             settings.maxCodAmount = Number(maxCodAmount) || 0;

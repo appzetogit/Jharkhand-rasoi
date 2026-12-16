@@ -110,6 +110,7 @@ function CartScreen() {
   const [showPaymentSheet, setShowPaymentSheet] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [onlinePaymentOnly, setOnlinePaymentOnly] = useState(false);
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(true);
   const [maxCodAmount, setMaxCodAmount] = useState(0);
   const storedNote = useMemo(() => readJson(CART_ORDER_NOTE_STORAGE_KEY), []);
   const [restaurantNote, setRestaurantNote] = useState(() => String(storedNote?.restaurantNote || ""));
@@ -152,6 +153,7 @@ function CartScreen() {
       .then((r) => {
         if (r?.data?.success && r?.data?.data) {
           setOnlinePaymentOnly(!!r.data.data.onlinePaymentOnly);
+          setOnlinePaymentEnabled(r.data.data.onlinePaymentEnabled !== false);
           setMaxCodAmount(Number(r.data.data.maxCodAmount) || 0);
         }
       })
@@ -589,9 +591,12 @@ function CartScreen() {
   const total = pricing?.total != null ? num(pricing.total) + (pricing.deliveryTip != null ? 0 : Number(deliveryTip) || 0) : Math.max(0, totalBeforeDiscount - discount);
   const savings = num(pricing?.savings ?? Math.max(0, totalBeforeDiscount - total));
   const isCodHidden = onlinePaymentOnly || (maxCodAmount > 0 && total > maxCodAmount) || userProfile?.codEnabled === false;
+  const isOnlineHidden = !onlinePaymentEnabled;
   useEffect(() => {
-    if (isCodHidden && selectedPaymentMethod === "cash") setSelectedPaymentMethod("razorpay");
-  }, [isCodHidden, selectedPaymentMethod, total]);
+    // Move off a hidden method; wallet is the last resort when both COD and online are unavailable
+    if (isCodHidden && selectedPaymentMethod === "cash") setSelectedPaymentMethod(isOnlineHidden ? "wallet" : "razorpay");
+    else if (isOnlineHidden && selectedPaymentMethod === "razorpay") setSelectedPaymentMethod(isCodHidden ? "wallet" : "cash");
+  }, [isCodHidden, isOnlineHidden, selectedPaymentMethod, total]);
 
   const platformPricingSavings = useMemo(() => {
     let totalPlatformPrice = 0;
@@ -1437,7 +1442,7 @@ function CartScreen() {
                       <Txt weight={600} style={{ fontSize: 12, color: palette.emerald600 }}>You save {R}{cashlessSavings.toFixed(2)}</Txt>
                     </View>
                   ) : null}
-                  {cashlessSavings > 0 && isCodSelected ? (
+                  {cashlessSavings > 0 && isCodSelected && !isOnlineHidden ? (
                     <View style={styles.cashlessHint}>
                       <Txt weight={400} style={{ fontSize: 12, color: "#92400e", flex: 1 }}>💡 Save {R}{Number.isInteger(cashlessSavings) ? cashlessSavings : cashlessSavings.toFixed(2)} with Cashless Payment</Txt>
                       <Pressable onPress={() => setSelectedPaymentMethod("razorpay")}><Txt weight={700} style={{ fontSize: 12, color: palette.amber600, textDecorationLine: "underline" }}>Pay Online</Txt></Pressable>
@@ -1564,7 +1569,7 @@ function CartScreen() {
           </View>
           <View style={{ gap: 12 }}>
             {[
-              { id: "razorpay", name: "Online Payment", description: "UPI, Cards, Netbanking", Icon: Zap, bg: "#ecfdf5", fg: palette.emerald600, badge: "SECURE", priceHint: modeItemTotals ? `Item total ${R}${modeItemTotals.prepaid.toFixed(2)}` : null },
+              { id: "razorpay", name: "Online Payment", description: "UPI, Cards, Netbanking", Icon: Zap, bg: "#ecfdf5", fg: palette.emerald600, badge: "SECURE", hidden: isOnlineHidden, priceHint: modeItemTotals ? `Item total ${R}${modeItemTotals.prepaid.toFixed(2)}` : null },
               { id: "wallet", name: "Quick Wallet", description: "Pay from your wallet", Icon: Wallet, bg: palette.blue50, fg: palette.blue600, subInfo: `Bal: ${R}${walletBalance.toFixed(0)}`, disabled: walletBalance < total, disabledText: "Low Balance", priceHint: modeItemTotals ? `Item total ${R}${modeItemTotals.prepaid.toFixed(2)}` : null },
               { id: "cash", name: "Cash on Delivery", description: "Pay when order arrives", Icon: Banknote, bg: palette.orange50, fg: palette.orange600, hidden: isCodHidden, priceHint: modeItemTotals ? `Item total ${R}${modeItemTotals.cod.toFixed(2)}` : null },
             ]
