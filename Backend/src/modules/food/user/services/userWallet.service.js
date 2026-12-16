@@ -5,6 +5,7 @@ import { InsufficientBalanceError } from '../../../../core/payments/transaction.
 import { PaymentIntent } from '../../../../core/payments/models/paymentIntent.model.js';
 import { fromPaise } from '../../../../utils/money.js';
 import {
+    assertOnlinePaymentEnabled,
     createRazorpayOrder,
     fetchRazorpayPayment,
     getRazorpayKeyId,
@@ -63,6 +64,7 @@ export const createWalletTopupOrder = async (userId, amountInr) => {
     if (amount > 50000) {
         throw new ValidationError('Maximum amount is 50,000');
     }
+    await assertOnlinePaymentEnabled();
 
     const amountPaise = Math.round(amount * 100);
 

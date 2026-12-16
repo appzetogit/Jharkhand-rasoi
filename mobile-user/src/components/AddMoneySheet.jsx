@@ -1,10 +1,10 @@
 /** Port of components/user/AddMoneyModal.jsx (wallet top-up via native Razorpay). */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { IndianRupee, X } from "lucide-react-native";
 import Txt from "./ui/Txt";
 import BottomSheet from "./ui/BottomSheet";
-import { userAPI } from "../api";
+import { userAPI, publicAPI } from "../api";
 import { initRazorpayPayment } from "../utils/razorpay";
 import { getCompanyNameAsync } from "../utils/businessSettings";
 import { toast } from "../utils/toast";
@@ -17,7 +17,19 @@ export default function AddMoneySheet({ open, onOpenChange, onSuccess }) {
   const [amount, setAmount] = useState("");
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(true);
   const busy = loading || processing;
+
+  // Top-up is Razorpay-only, so the admin "Online payment" toggle turns it off too
+  useEffect(() => {
+    if (!open) return;
+    publicAPI
+      .getBusinessSettings()
+      .then((r) => {
+        if (r?.data?.success && r?.data?.data) setOnlinePaymentEnabled(r.data.data.onlinePaymentEnabled !== false);
+      })
+      .catch(() => {});
+  }, [open]);
 
   const onAmount = (t) => {
     const v = t.replace(/[^0-9.]/g, "");
@@ -91,6 +103,16 @@ export default function AddMoneySheet({ open, onOpenChange, onSuccess }) {
           <Txt weight={700} style={{ fontSize: 20, color: palette.gray900, textAlign: "center" }}>Add Money to Wallet</Txt>
           <Txt weight={400} style={{ fontSize: 14, color: palette.gray600, textAlign: "center", marginTop: 4 }}>Enter the amount you want to add to your wallet</Txt>
         </View>
+        {!onlinePaymentEnabled ? (
+          <View style={{ paddingTop: 20, gap: 16 }}>
+            <View style={{ backgroundColor: palette.orange50, borderRadius: 8, padding: 14 }}>
+              <Txt weight={500} style={{ fontSize: 14, color: palette.orange600, textAlign: "center" }}>Adding money is currently unavailable. Please try again later.</Txt>
+            </View>
+            <Pressable onPress={handleClose} style={[styles.add, { backgroundColor: palette.gray800 }]}>
+              <Txt weight={600} style={{ fontSize: 16, color: palette.white }}>Close</Txt>
+            </Pressable>
+          </View>
+        ) : (
         <View style={{ gap: 24, paddingTop: 20 }}>
           <View style={{ gap: 8 }}>
             <Txt weight={500} style={{ fontSize: 14, color: palette.gray700 }}>Enter Amount</Txt>
@@ -118,6 +140,7 @@ export default function AddMoneySheet({ open, onOpenChange, onSuccess }) {
             <Txt weight={600} style={{ fontSize: 16, color: palette.white }}>{busy ? (loading ? "Processing..." : "Opening Payment Gateway...") : `Add ${R}${amount || "0"}`}</Txt>
           </Pressable>
         </View>
+        )}
       </View>
     </BottomSheet>
   );

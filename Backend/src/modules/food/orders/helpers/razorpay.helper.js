@@ -9,6 +9,21 @@ try {
 }
 
 import { config } from '../../../../config/env.js';
+import { FoodBusinessSettings } from '../../admin/models/businessSettings.model.js';
+import { ValidationError } from '../../../../core/auth/errors.js';
+
+/** Admin toggle (Toggle Management → Online payment). A missing field counts as enabled. */
+export async function isOnlinePaymentEnabled() {
+    const settings = await FoodBusinessSettings.findOne().select('onlinePaymentEnabled').lean();
+    return settings?.onlinePaymentEnabled !== false;
+}
+
+/** Call before creating a new Razorpay order. Verifying an already-started payment is never blocked. */
+export async function assertOnlinePaymentEnabled() {
+    if (!(await isOnlinePaymentEnabled())) {
+        throw new ValidationError('Online payment is currently unavailable. Please choose another payment method.');
+    }
+}
 
 export function getRazorpayKeyId() {
     return config.razorpayKeyId || process.env.RAZORPAY_KEY_ID || '';

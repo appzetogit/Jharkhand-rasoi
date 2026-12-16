@@ -42,6 +42,8 @@ const businessSettingsSchema = new mongoose.Schema(
             publicId: { type: String, default: '' }
         },
         onlinePaymentOnly: { type: Boolean, default: false },
+        // Off = Razorpay hidden in the apps and refused by the API (orders, wallet top-up, subscriptions)
+        onlinePaymentEnabled: { type: Boolean, default: true },
         maxCodAmount: { type: Number, default: 0 }, // 0 means no limit
         maintenanceMode: { type: Boolean, default: false },
         customerRegistration: { type: Boolean, default: true },

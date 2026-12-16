@@ -7,7 +7,7 @@ import Txt from "../src/components/ui/Txt";
 import Screen from "../src/components/ui/Screen";
 import BottomSheet from "../src/components/ui/BottomSheet";
 import Confetti from "../src/components/Confetti";
-import { userAPI } from "../src/api";
+import { userAPI, publicAPI } from "../src/api";
 import { initRazorpayPayment } from "../src/utils/razorpay";
 import { useCompanyName } from "../src/hooks/useCompanyName";
 import { toast } from "../src/utils/toast";
@@ -65,13 +65,15 @@ export default function SubscriptionScreen() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("online");
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(true);
   const [openFaq, setOpenFaq] = useState(null);
   const [celebrate, setCelebrate] = useState(false);
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const [p, s, w] = await Promise.allSettled([userAPI.getPublicSubscriptionPlans(), userAPI.getMySubscription(), userAPI.getWallet()]);
+      const [p, s, w, b] = await Promise.allSettled([userAPI.getPublicSubscriptionPlans(), userAPI.getMySubscription(), userAPI.getWallet(), publicAPI.getBusinessSettings()]);
+      if (b.status === "fulfilled" && b.value?.data?.data) setOnlinePaymentEnabled(b.value.data.data.onlinePaymentEnabled !== false);
       if (p.status === "fulfilled") {
         const l = p.value?.data?.data || p.value?.data || [];
         setPlans(Array.isArray(l) ? [...l].sort((a, b) => (b.isPopular ? 1 : 0) - (a.isPopular ? 1 : 0)) : []);
@@ -92,15 +94,15 @@ export default function SubscriptionScreen() {
 
   const openSubscribe = (plan) => {
     setSelectedPlan(plan);
-    setPaymentMethod(walletBalance >= (plan.price || 0) ? "wallet" : "online");
+    setPaymentMethod(!onlinePaymentEnabled || walletBalance >= (plan.price || 0) ? "wallet" : "online");
     setIsModalOpen(true);
   };
   const confirm = async () => {
     if (!selectedPlan) return;
     if (paymentMethod === "wallet") {
       if (walletBalance < (selectedPlan.price || 0)) {
-        toast.error(`Insufficient wallet balance (₹${walletBalance}). Please choose Online Payment or recharge wallet.`);
-        setPaymentMethod("online");
+        toast.error(onlinePaymentEnabled ? `Insufficient wallet balance (₹${walletBalance}). Please choose Online Payment or recharge wallet.` : `Insufficient wallet balance (₹${walletBalance}).`);
+        if (onlinePaymentEnabled) setPaymentMethod("online");
         return;
       }
       try {
@@ -379,7 +381,9 @@ export default function SubscriptionScreen() {
             {[
               ["online", CreditCard, "Pay Online (UPI / Card)", "Google Pay, PhonePe, Paytm, Cards, Netbanking", palette.emerald500, palette.white, ["Instant", "#d1fae5", "#047857"]],
               ["wallet", Wallet, "Jharkhand Rasoi Wallet", null, palette.amber500, palette.black, walletBalance >= (sp.price || 0) ? ["Sufficient", palette.green100, palette.green700] : ["Low Balance", "#fef3c7", "#b45309"]],
-            ].map(([id, Icon, title, sub, accent, onAccent, badge]) => {
+            ]
+              .filter(([id]) => id !== "online" || onlinePaymentEnabled)
+              .map(([id, Icon, title, sub, accent, onAccent, badge]) => {
               const on = paymentMethod === id;
               return (
                 <Pressable key={id} onPress={() => setPaymentMethod(id)} style={[styles.payOpt, on && { borderColor: accent, backgroundColor: id === "online" ? "rgba(16,185,129,0.05)" : "rgba(245,158,11,0.05)" }]}>
@@ -406,13 +410,13 @@ export default function SubscriptionScreen() {
             {insufficient ? (
               <View style={styles.need}>
                 <Txt weight={500} style={{ fontSize: 12, color: "#78350f", flex: 1 }}>Need ₹{(sp.price || 0) - walletBalance} more in wallet.</Txt>
-                <Pressable onPress={() => setPaymentMethod("online")}><Txt weight={700} style={{ fontSize: 12, color: palette.emerald600 }}>Pay Online Instead →</Txt></Pressable>
+                {onlinePaymentEnabled ? <Pressable onPress={() => setPaymentMethod("online")}><Txt weight={700} style={{ fontSize: 12, color: palette.emerald600 }}>Pay Online Instead →</Txt></Pressable> : null}
               </View>
             ) : null}
             <Pressable disabled={isSubscribing || insufficient} onPress={confirm} style={[styles.confirm, (isSubscribing || insufficient) && { opacity: 0.5 }]}>
               {isSubscribing ? <RefreshCw size={16} color={palette.black} /> : insufficient ? <AlertCircle size={16} color={palette.black} /> : <Zap size={16} color={palette.black} fill={palette.black} />}
               <Txt weight={900} style={{ fontSize: 14, color: palette.black }}>
-                {isSubscribing ? "Processing Activation..." : paymentMethod === "online" ? `Pay ₹${sp.price} via Online & Join VIP` : walletBalance >= (sp.price || 0) ? `Pay ₹${sp.price} from Wallet & Join VIP` : "Wallet Insufficient - Choose Online"}
+                {isSubscribing ? "Processing Activation..." : paymentMethod === "online" ? `Pay ₹${sp.price} via Online & Join VIP` : walletBalance >= (sp.price || 0) ? `Pay ₹${sp.price} from Wallet & Join VIP` : onlinePaymentEnabled ? "Wallet Insufficient - Choose Online" : "Wallet Insufficient"}
               </Txt>
             </Pressable>
             <Pressable onPress={() => setIsModalOpen(false)} style={{ height: 40, alignItems: "center", justifyContent: "center" }}>
