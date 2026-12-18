@@ -2,7 +2,7 @@
  * API layer — user-scope subset of web services/api/index.js + auth.js, same function names and response shapes.
  */
 import axios from "axios";
-import { userClient } from "./client";
+import { userClient, postWithNetworkRetry } from "./client";
 import { API_BASE_URL } from "../config";
 import { getModuleFcmToken, getModuleRefreshToken, getModuleToken } from "../auth/session";
 
@@ -25,7 +25,7 @@ export function requestUserOtp(phone) {
   if (!/^\d+$/.test(digits)) return Promise.reject(new Error("Phone must contain only digits"));
   const normalized = digits.length > USER_PHONE_LENGTH ? digits.slice(-USER_PHONE_LENGTH) : digits;
   if (normalized.length !== USER_PHONE_LENGTH) return Promise.reject(new Error("Phone number must be exactly 10 digits"));
-  return userClient.post(AUTH.USER_REQUEST_OTP, { phone: normalized });
+  return postWithNetworkRetry(userClient, AUTH.USER_REQUEST_OTP, { phone: normalized });
 }
 
 export function verifyUserOtp(phone, otp, ref, name = null, fcmToken = null, platform = "mobile", confirmAction = null) {
@@ -37,14 +37,14 @@ export function verifyUserOtp(phone, otp, ref, name = null, fcmToken = null, pla
   if (!otpStr) return Promise.reject(new Error("OTP is required"));
   if (otpStr.length !== 6) return Promise.reject(new Error("OTP must be exactly 6 digits"));
   const refValue = typeof ref === "string" ? ref.trim() : "";
-  return userClient.post(AUTH.USER_VERIFY_OTP, {
+  return postWithNetworkRetry(userClient, AUTH.USER_VERIFY_OTP, {
     phone: normalized,
     otp: otpStr,
     ...(refValue ? { ref: refValue } : {}),
     ...(name ? { name } : {}),
     ...(fcmToken ? { fcmToken, platform } : {}),
     ...(confirmAction ? { confirmAction } : {}),
-  });
+  }, { retryOnTimeout: false });
 }
 
 /* /me dedupe + 3 s cache + 429 backoff (web getMeOnce) */

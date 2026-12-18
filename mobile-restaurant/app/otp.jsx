@@ -27,6 +27,9 @@ export default function OtpScreen() {
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [isLoading, setIsLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(60);
+  const [resending, setResending] = useState(false);
+  const verifying = useRef(false);
+  const resendingRef = useRef(false);
   const inputs = useRef([]);
   const contactInfo = authData?.phone || "";
 
@@ -66,7 +69,8 @@ export default function OtpScreen() {
 
   const handleVerify = async (codeArg) => {
     const code = codeArg || otp.join("");
-    if (code.length !== 6 || isLoading) return;
+    if (code.length !== 6 || verifying.current) return;
+    verifying.current = true;
     setIsLoading(true);
     try {
       let fcmToken = null;
@@ -99,7 +103,7 @@ export default function OtpScreen() {
         toast.error("Invalid OTP. Please try again.");
       }
     } catch (err) {
-      const message = err?.response?.data?.message || "Invalid OTP. Please try again.";
+      const message = err?.response?.data?.message || (err?.isNetworkError ? "Connection is slow. Please try again." : "Invalid OTP. Please try again.");
       if (/pending approval/i.test(message)) {
         router.replace({ pathname: "/pending-verification", params: { phone: contactInfo } });
         return;
@@ -108,18 +112,24 @@ export default function OtpScreen() {
       setOtp(["", "", "", "", "", ""]);
       inputs.current[0]?.focus();
     } finally {
+      verifying.current = false;
       setIsLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (resendTimer > 0) return;
+    if (resendTimer > 0 || resendingRef.current) return;
+    resendingRef.current = true;
+    setResending(true);
     try {
       await restaurantAPI.sendOTP(contactInfo);
       toast.success("New code sent!");
       setResendTimer(60);
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to resend code");
+      toast.error(err?.response?.data?.message || err?.message || "Failed to resend code");
+    } finally {
+      resendingRef.current = false;
+      setResending(false);
     }
   };
 
@@ -158,7 +168,7 @@ export default function OtpScreen() {
           ))}
         </View>
 
-        <Pressable onPress={() => handleVerify()} disabled={isLoading || otp.join("").length !== 6} style={[styles.btn, (isLoading || otp.join("").length !== 6) && { opacity: 0.5 }]}>
+        <Pressable onPress={() => (otp.join("").length === 6 ? handleVerify() : toast.error("Please enter the 6-digit code"))} disabled={isLoading} style={[styles.btn, (isLoading || otp.join("").length !== 6) && { opacity: 0.5 }]}>
           {isLoading ? <ActivityIndicator color={palette.white} /> : <Txt weight={700} style={{ fontSize: 17, color: palette.white }}>Verify & Continue</Txt>}
         </Pressable>
 
@@ -168,8 +178,8 @@ export default function OtpScreen() {
               RESEND CODE IN <Txt weight={700} style={{ color: rt.primary, fontSize: 10 }}>{resendTimer}s</Txt>
             </Txt>
           ) : (
-            <Pressable onPress={handleResend} style={{ flexDirection: "row", alignItems: "center", gap: 8 }} hitSlop={8}>
-              <RefreshCw size={14} color={rt.primary} />
+            <Pressable onPress={handleResend} disabled={resending} style={{ flexDirection: "row", alignItems: "center", gap: 8, opacity: resending ? 0.5 : 1 }} hitSlop={8}>
+              {resending ? <ActivityIndicator size="small" color={rt.primary} /> : <RefreshCw size={14} color={rt.primary} />}
               <Txt weight={900} style={styles.resend}>RESEND OTP CODE</Txt>
             </Pressable>
           )}

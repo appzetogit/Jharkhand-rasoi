@@ -445,7 +445,7 @@ export default function LoginScreen() {
                     onSubmitEditing={handleSendOTP}
                   />
                 </View>
-                <Pressable onPress={handleSendOTP} disabled={loading || phoneNumber.length < 10} style={({ pressed }) => [styles.primaryBtn, (loading || phoneNumber.length < 10) && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.98 }] }]}>
+                <Pressable onPress={handleSendOTP} disabled={loading} style={({ pressed }) => [styles.primaryBtn, (loading || phoneNumber.length < 10) && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.98 }] }]}>
                   {loading ? <Spinner color={palette.black} /> : <Txt weight={800} style={styles.primaryBtnText}>Log in</Txt>}
                 </Pressable>
               </View>
@@ -495,7 +495,7 @@ export default function LoginScreen() {
                 </View>
                 <Pressable
                   onPress={() => handleVerifyOTP()}
-                  disabled={loading || otp.length < OTP_LENGTH || blockTimer > 0}
+                  disabled={loading || blockTimer > 0}
                   style={({ pressed }) => [styles.primaryBtn, { marginTop: 4 }, (loading || otp.length < OTP_LENGTH || blockTimer > 0) && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.98 }] }]}
                 >
                   {loading ? (

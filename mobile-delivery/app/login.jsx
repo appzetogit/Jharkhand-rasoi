@@ -78,7 +78,7 @@ export default function LoginScreen() {
             />
           </View>
 
-          <Pressable onPress={handleSendOTP} disabled={disabled} style={({ pressed }) => [styles.btn, disabled && styles.btnDisabled, pressed && !disabled && { backgroundColor: rt.primaryStrong }]}>
+          <Pressable onPress={handleSendOTP} disabled={loading} style={({ pressed }) => [styles.btn, disabled && styles.btnDisabled, pressed && !disabled && { backgroundColor: rt.primaryStrong }]}>
             {loading ? (
               <ActivityIndicator color={palette.white} />
             ) : (

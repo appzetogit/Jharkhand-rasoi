@@ -11,7 +11,7 @@ module.exports = {
   expo: {
     name: "Jharkhand Rasoi",
     slug: "jharkhand-rasoi-user",
-    version: "1.0.0",
+    version: "1.0.1",
     runtimeVersion: { policy: "appVersion" },
     updates: {
       url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
