@@ -2,7 +2,7 @@
  * API layer — port of web services/api/index.js (`restaurantAPI`, notifications, public pages) + services/api/auth.js (restaurant OTP).
  * Screens call these only; same endpoints, same response normalisation as web.
  */
-import restaurantClient, { userClient } from "./client";
+import restaurantClient, { userClient, postWithNetworkRetry } from "./client";
 import { getModuleRefreshToken, getModuleFcmToken } from "../auth/session";
 
 export { restaurantClient };
@@ -110,13 +110,13 @@ export const restaurantAPI = {
   sendOTP: (phone) => {
     const normalized = normalizePhone(phone);
     if (normalized.length < 8) return Promise.reject(new Error("Phone must be at least 8 digits"));
-    return restaurantClient.post(AUTH.REQUEST_OTP, { phone: normalized });
+    return postWithNetworkRetry(restaurantClient, AUTH.REQUEST_OTP, { phone: normalized });
   },
   verifyOTP: (phone, otp, fcmToken = null, platform = "mobile") => {
     const normalized = normalizePhone(phone);
     const otpStr = String(otp).replace(/\D/g, "").slice(0, 6);
     if (!normalized || otpStr.length < 6) return Promise.reject(new Error("Phone and 6-digit OTP are required"));
-    return restaurantClient.post(AUTH.VERIFY_OTP, { phone: normalized, otp: otpStr, ...(fcmToken ? { fcmToken, platform } : {}) });
+    return postWithNetworkRetry(restaurantClient, AUTH.VERIFY_OTP, { phone: normalized, otp: otpStr, ...(fcmToken ? { fcmToken, platform } : {}) }, { retryOnTimeout: false });
   },
   getMe: () => restaurantClient.get(AUTH.ME),
   getCurrentRestaurant: (config = {}) => getRestaurantCurrentOnce(config),

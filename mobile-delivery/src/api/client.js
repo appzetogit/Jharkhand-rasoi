@@ -152,3 +152,23 @@ export const deliveryClient = createClient();
 /** Public endpoints use the same client (web used userClient; no user token exists in this app). */
 export const userClient = deliveryClient;
 export default deliveryClient;
+
+/**
+ * POST for auth calls on weak networks: keeps the caller's loader up and quietly retries when the request
+ * never got a response (timeout / dropped connection), instead of surfacing a network error on the first blip.
+ * Server responses (4xx/5xx) are returned immediately and never retried.
+ * `retryOnTimeout: false` for non-idempotent calls (e.g. OTP verify) where a timed-out request may already have
+ * been processed — those retry only when the connection itself failed.
+ */
+export async function postWithNetworkRetry(client, url, data, { retries = 2, timeout = 45000, retryOnTimeout = true } = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await client.post(url, data, { timeout });
+    } catch (err) {
+      const timedOut = err?.code === "ECONNABORTED" || /timed out/i.test(String(err?.message));
+      const retryable = err?.isNetworkError && !err?.response && (retryOnTimeout || !timedOut);
+      if (!retryable || attempt >= retries) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+    }
+  }
+}
