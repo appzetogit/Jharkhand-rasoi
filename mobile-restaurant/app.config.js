@@ -7,10 +7,10 @@ const path = require("path");
 const googleServicesPath = path.join(__dirname, "google-services.json");
 const hasGoogleServices = fs.existsSync(googleServicesPath);
 
-// EAS Update (OTA JS updates without a new AAB). Fill EAS_PROJECT_ID from `npx eas-cli init` — until then updates are off.
+// EAS Update (OTA JS updates without a new AAB). Project on the ratnesh_01 Expo account.
 // Local Gradle builds don't get the channel from `eas build`, so it is sent as a request header.
 // runtimeVersion = app `version`: bump `version` whenever native code changes — updates only reach builds with the same runtime.
-const EAS_PROJECT_ID = "";
+const EAS_PROJECT_ID = "c5bc47b9-2b4e-4312-a510-c8bbaa2afd9a";
 const UPDATES_CHANNEL = "production";
 
 module.exports = {
@@ -34,11 +34,11 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.restaurant",
-      versionCode: 4,
+      versionCode: 5,
       ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
-        backgroundColor: "#ffffff",
+        backgroundColor: "#025EEF",
       },
       softwareKeyboardLayoutMode: "resize",
       permissions: [
@@ -107,5 +107,6 @@ module.exports = {
     ],
     experiments: { typedRoutes: false },
     extra: EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {},
+    owner: "ratnesh_01",
   },
 };

@@ -7,10 +7,10 @@ const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "";
 const gsPath = path.join(__dirname, "google-services.json");
 const hasGoogleServices = fs.existsSync(gsPath) && fs.readFileSync(gsPath, "utf8").includes("com.jharkhandrasoi.delivery");
 
-// EAS Update (OTA JS updates without a new AAB). Fill EAS_PROJECT_ID from `npx eas-cli init` — until then updates are off.
+// EAS Update (OTA JS updates without a new AAB). Project on the ratnesh_01 Expo account.
 // Local Gradle builds don't get the channel from `eas build`, so it is sent as a request header.
 // runtimeVersion = app `version`: bump `version` whenever native code changes — updates only reach builds with the same runtime.
-const EAS_PROJECT_ID = "";
+const EAS_PROJECT_ID = "bc7de9b0-7f3d-4334-b582-c0c765564f65";
 const UPDATES_CHANNEL = "production";
 
 module.exports = {
@@ -34,7 +34,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.delivery",
-      versionCode: 4,
+      versionCode: 5,
       ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
@@ -118,5 +118,6 @@ module.exports = {
     ],
     experiments: { typedRoutes: false },
     extra: EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {},
+    owner: "ratnesh_01",
   },
 };

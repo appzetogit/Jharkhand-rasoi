@@ -4,7 +4,7 @@ const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "";
 // EAS Update (OTA JS updates without a new AAB). Local Gradle builds don't get the channel from `eas build`,
 // so it is sent as a request header. runtimeVersion = app `version`: bump `version` whenever native code
 // changes (new native module / plugin / permission) — updates only reach builds with the same runtime.
-const EAS_PROJECT_ID = "3cf8d0bc-2ec1-4720-b8dd-52e779d6a8c0";
+const EAS_PROJECT_ID = "89b38bed-1a1c-40f8-bdc8-e31aabb27e63";
 const UPDATES_CHANNEL = "production";
 
 module.exports = {
@@ -31,7 +31,7 @@ module.exports = {
     },
     android: {
       package: "com.jharkhandrasoi.user",
-      versionCode: 4,
+      versionCode: 5,
       googleServicesFile: "./google-services.json",
       adaptiveIcon: {
         foregroundImage: "./assets/android-icon-foreground.png",
@@ -124,6 +124,6 @@ module.exports = {
     extra: {
       eas: { projectId: EAS_PROJECT_ID },
     },
-    owner: "appzeto",
+    owner: "ratnesh_01",
   },
 };
