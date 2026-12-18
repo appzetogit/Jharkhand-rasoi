@@ -17,7 +17,7 @@ module.exports = {
   expo: {
     name: "Jharkhand Rasoi Restaurant",
     slug: "jharkhand-rasoi-restaurant",
-    version: "1.0.0",
+    version: "1.0.1",
     runtimeVersion: { policy: "appVersion" },
     updates: EAS_PROJECT_ID
       ? { url: `https://u.expo.dev/${EAS_PROJECT_ID}`, requestHeaders: { "expo-channel-name": UPDATES_CHANNEL }, checkAutomatically: "ON_LOAD", fallbackToCacheTimeout: 0 }

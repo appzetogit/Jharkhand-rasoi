@@ -2,7 +2,7 @@
  * API layer — port of web services/api/index.js (`deliveryAPI`, notifications, public pages) + services/api/auth.js (delivery OTP).
  * Same endpoints / caching as web; screens call these only.
  */
-import deliveryClient, { userClient } from "./client";
+import deliveryClient, { userClient, postWithNetworkRetry } from "./client";
 import { getModuleRefreshToken, getModuleFcmToken } from "../auth/session";
 
 export { deliveryClient };
@@ -70,13 +70,13 @@ export const deliveryAPI = {
   sendOTP: (phone) => {
     const n = normalizePhone(phone);
     if (n.length < 8) return Promise.reject(new Error("Phone must be at least 8 digits"));
-    return deliveryClient.post(AUTH.REQUEST_OTP, { phone: n });
+    return postWithNetworkRetry(deliveryClient, AUTH.REQUEST_OTP, { phone: n });
   },
   verifyOTP: (phone, otp, fcmToken = null, platform = "mobile") => {
     const n = normalizePhone(phone);
     const otpStr = String(otp).replace(/\D/g, "").slice(0, 6);
     if (!n || otpStr.length < 6) return Promise.reject(new Error("Phone and 6-digit OTP are required"));
-    return deliveryClient.post(AUTH.VERIFY_OTP, { phone: n, otp: otpStr, ...(fcmToken ? { fcmToken, platform } : {}) });
+    return postWithNetworkRetry(deliveryClient, AUTH.VERIFY_OTP, { phone: n, otp: otpStr, ...(fcmToken ? { fcmToken, platform } : {}) }, { retryOnTimeout: false });
   },
   getMe: () => getMeOnce(),
   getProfile: () => getMeOnce().then((res) => ({ ...res, data: { ...res.data, data: { profile: res.data?.data?.user ?? res.data?.data } } })),
