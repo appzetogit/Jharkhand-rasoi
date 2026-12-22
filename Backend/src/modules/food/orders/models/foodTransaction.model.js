@@ -139,7 +139,9 @@ const foodTransactionSchema = new mongoose.Schema({
         isRestaurantSettled: { type: Boolean, default: false },
         restaurantSettledAt: Date,
         isRiderSettled: { type: Boolean, default: false },
-        riderSettledAt: Date
+        riderSettledAt: Date,
+        /** COD collected by a franchise's own rider: the franchise holds the cash, so it owes admin everything except its share. */
+        cashCollectedByRestaurant: { type: Boolean, default: false }
     },
 
     // Audit History (Replacing FoodOrderPayment ledger)

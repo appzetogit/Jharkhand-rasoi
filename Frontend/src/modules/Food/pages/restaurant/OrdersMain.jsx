@@ -41,6 +41,7 @@ import RestaurantBentoGrid from "@food/components/restaurant/RestaurantBentoGrid
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import ResendNotificationButton from "@food/components/restaurant/ResendNotificationButton";
+import FranchiseRiderAssign, { ORDERS_REFRESH_EVENT, canFranchiseAssign } from "@food/components/restaurant/FranchiseRiderAssign";
 import { loadBusinessSettings } from "@food/utils/businessSettings";
 const debugLog = (...args) => { };
 const debugWarn = (...args) => { };
@@ -130,6 +131,8 @@ const transformOrderForList = (order) => {
     } : null,
     deliveryAddress: deliveryAddressStr,
     dispatchStatus: order.dispatch?.status || null,
+    isFranchiseDelivery: Boolean(order.isFranchiseDelivery),
+    deliveryDistanceKm: order.deliveryDistanceKm ?? null,
     preparingTimestamp: order.tracking?.preparing?.timestamp
       ? new Date(order.tracking.preparing.timestamp)
       : new Date(order.createdAt || Date.now()),
@@ -1674,6 +1677,9 @@ export default function OrdersMain() {
 
       const normalizedStatus = normalizeOrderStatusValue(payloadStatus);
 
+      // Rider assigned / removed / declined: reload lists so the card shows the current rider
+      if (payload?.dispatchStatus) requestOrdersRefresh();
+
       // --- ADMIN ACCEPTANCE LOGIC ---
       if (
         (normalizedStatus === "confirmed" || normalizedStatus === "preparing") &&
@@ -1700,9 +1706,13 @@ export default function OrdersMain() {
       }
     };
 
+    const onOrdersRefreshRequest = () => requestOrdersRefresh();
+
     window.addEventListener("restaurantOrderStatusUpdate", onRestaurantOrderStatusUpdate);
+    window.addEventListener(ORDERS_REFRESH_EVENT, onOrdersRefreshRequest);
     return () => {
       window.removeEventListener("restaurantOrderStatusUpdate", onRestaurantOrderStatusUpdate);
+      window.removeEventListener(ORDERS_REFRESH_EVENT, onOrdersRefreshRequest);
     };
   }, []); // Empty deps — registered once, uses refs internally
 
@@ -3487,7 +3497,8 @@ export default function OrdersMain() {
                   {/* Delivery Resend Button - Only for preparing/ready orders with no partner */}
                   {(String(selectedOrder.status).toLowerCase() === "preparing" ||
                     String(selectedOrder.status).toLowerCase() === "ready") &&
-                    !selectedOrder.deliveryPartnerId && (
+                    !selectedOrder.deliveryPartnerId &&
+                    !selectedOrder.isFranchiseDelivery && (
                       <div className="mt-1">
                         <ResendNotificationButton
                           orderId={selectedOrder.orderId}
@@ -3509,6 +3520,40 @@ export default function OrdersMain() {
                     <span>Delivery Address (Customer Drop)</span>
                   </div>
                   <p className="text-xs text-gray-800 font-medium pl-5">{selectedOrder.deliveryAddress}</p>
+                </div>
+              )}
+
+              {/* Franchise own delivery: distance, customer number and rider assignment */}
+              {selectedOrder.isFranchiseDelivery && (
+                <div className="mb-3 p-3 bg-purple-50 border border-purple-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-purple-800 uppercase tracking-wider">
+                      Delivered by your own rider
+                    </span>
+                    <FranchiseRiderAssign
+                      orderId={selectedOrder.orderId}
+                      mongoId={selectedOrder.mongoId}
+                      status={selectedOrder.status}
+                      deliveryPartner={selectedOrder.deliveryPartner}
+                      onChanged={() => setIsSheetOpen(false)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-gray-800">
+                    {selectedOrder.deliveryDistanceKm != null && Number.isFinite(Number(selectedOrder.deliveryDistanceKm)) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-purple-100 font-semibold">
+                        <Bike className="w-3.5 h-3.5 text-purple-600" />
+                        {Number(selectedOrder.deliveryDistanceKm).toFixed(1)} km to customer
+                      </span>
+                    )}
+                    {selectedOrder.customerPhone && (
+                      <a
+                        href={`tel:${selectedOrder.customerPhone}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-purple-100 font-semibold text-purple-800 hover:bg-purple-100">
+                        <Phone className="w-3.5 h-3.5" />
+                        {selectedOrder.customerPhone}
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -3543,6 +3588,7 @@ export default function OrdersMain() {
                   </div>
                 </div>
               ) : (
+                !selectedOrder.isFranchiseDelivery &&
                 (String(selectedOrder.status).toLowerCase() === "ready" || String(selectedOrder.status).toLowerCase() === "ready_for_pickup") && (
                   <div className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between">
                     <div>
@@ -3685,6 +3731,8 @@ function OrderCard({
   isPriority = false,
   priorityLevel = 0,
   customerSubscription = null,
+  isFranchiseDelivery = false,
+  deliveryDistanceKm = null,
 }) {
   const normalizedStatus = String(status || "").toLowerCase();
   const isReady = normalizedStatus === "ready";
@@ -3723,7 +3771,7 @@ function OrderCard({
       )}
 
       <div
-        onClick={() => onSelect?.({ orderId, mongoId, status, customerName, customerPhone, type, tableOrToken, timePlaced, eta, itemsSummary, paymentMethod, scheduledAt, restaurantNote, pickupOtp, deliveryPartnerId, deliveryPartner, deliveryAddress, dispatchStatus, cancellationReason, rejectionReason, isPriority, priorityLevel, customerSubscription })}
+        onClick={() => onSelect?.({ orderId, mongoId, status, customerName, customerPhone, type, tableOrToken, timePlaced, eta, itemsSummary, paymentMethod, scheduledAt, restaurantNote, pickupOtp, deliveryPartnerId, deliveryPartner, deliveryAddress, dispatchStatus, cancellationReason, rejectionReason, isPriority, priorityLevel, customerSubscription, isFranchiseDelivery, deliveryDistanceKm })}
         className="flex gap-3 items-start cursor-pointer pl-1">
 
         {/* Photo Container - Smaller for mobile */}
@@ -3787,6 +3835,42 @@ function OrderCard({
             <div className="flex items-center gap-1 text-[9px] text-slate-500 font-medium truncate mb-1" title={deliveryAddress}>
               <MapPin className="w-2.5 h-2.5 text-rose-500 flex-shrink-0" />
               <span className="truncate">{deliveryAddress}</span>
+            </div>
+          )}
+
+          {/* Franchise own delivery: distance + customer number, so the outlet can brief its rider */}
+          {isFranchiseDelivery && (Number.isFinite(Number(deliveryDistanceKm)) || customerPhone) && (
+            <div className="flex items-center gap-2 text-[9px] font-semibold text-slate-600 mb-1" onClick={(e) => e.stopPropagation()}>
+              {deliveryDistanceKm != null && Number.isFinite(Number(deliveryDistanceKm)) && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                  <Bike className="w-2.5 h-2.5" />
+                  {Number(deliveryDistanceKm).toFixed(1)} km
+                </span>
+              )}
+              {customerPhone && (
+                <a
+                  href={`tel:${customerPhone}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">
+                  <Phone className="w-2.5 h-2.5" />
+                  {customerPhone}
+                </a>
+              )}
+            </div>
+          )}
+
+          {isFranchiseDelivery && canFranchiseAssign(normalizedStatus) && (
+            <div
+              className="mb-1.5 px-2 py-1 bg-purple-50 border border-purple-200 rounded-lg flex items-center justify-between gap-2"
+              onClick={(e) => e.stopPropagation()}>
+              <span className="text-[9px] font-bold text-purple-800 uppercase tracking-tight">
+                {deliveryPartner ? "Your rider assigned" : "Assign your rider"}
+              </span>
+              <FranchiseRiderAssign
+                orderId={orderId}
+                mongoId={mongoId}
+                status={normalizedStatus}
+                deliveryPartner={deliveryPartner}
+              />
             </div>
           )}
 
@@ -3901,6 +3985,10 @@ function OrderCard({
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                       Rider Assigned
                     </div>
+                  ) : isFranchiseDelivery ? (
+                    <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 text-[8px] font-black border border-purple-200 uppercase tracking-tighter">
+                      Awaiting your rider
+                    </span>
                   ) : (
                     <div className="flex items-center gap-1">
                       <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[8px] font-black border border-amber-200 uppercase tracking-tighter animate-pulse">
@@ -3996,7 +4084,11 @@ function PreparingOrders({
         photoUrl: order.items?.[0]?.image || null,
         photoAlt: order.items?.[0]?.name || "Order",
         deliveryPartnerId: order.deliveryPartnerId || null,
+        deliveryPartner: order.deliveryPartner || null,
         dispatchStatus: order.dispatch?.status || null,
+        isFranchiseDelivery: Boolean(order.isFranchiseDelivery),
+        deliveryDistanceKm: order.deliveryDistanceKm ?? null,
+        customerPhone: order.userId?.phone || order.customerPhone || order.deliveryAddress?.phone || null,
         paymentMethod: order.paymentMethod || order.payment?.method || null,
         scheduledAt: order.scheduledAt || null,
         restaurantNote: order.restaurantNote || null,
@@ -4196,7 +4288,11 @@ function PreparingOrders({
                 photoAlt={order.photoAlt}
                 paymentMethod={order.paymentMethod}
                 deliveryPartnerId={order.deliveryPartnerId}
+                deliveryPartner={order.deliveryPartner}
                 dispatchStatus={order.dispatchStatus}
+                customerPhone={order.customerPhone}
+                isFranchiseDelivery={order.isFranchiseDelivery}
+                deliveryDistanceKm={order.deliveryDistanceKm}
                 onSelect={onSelectOrder}
                 onCancel={onCancel}
                 onMarkReady={handleMarkReady}

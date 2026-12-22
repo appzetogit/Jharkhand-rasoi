@@ -13,6 +13,15 @@ import {
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 
+/**
+ * What the rider earns on an order, for rider-facing screens.
+ * Franchise-own orders pay only the tip, so they must never fall back to the delivery fee.
+ */
+export function resolveRiderEarning(order) {
+  if (order?.dispatch?.mode === 'franchise_own') return Number(order?.riderEarning || 0);
+  return Number(order?.riderEarning || order?.deliveryEarning || order?.pricing?.deliveryFee || 30);
+}
+
 export function enqueueOrderEvent(action, payload = {}) {
   try {
     void addOrderJob({ action, ...payload }).catch((err) => {
@@ -415,7 +424,9 @@ export function buildDeliverySocketPayload(orderDoc, restaurantDoc = null) {
     note: order?.note || '',
     riderEarning: order?.riderEarning || 0,
     deliveryBonusAmount: order?.deliveryBonusAmount || 0,
-    earnings: order?.riderEarning || order?.pricing?.deliveryFee || 0,
+    earnings: order?.dispatch?.mode === 'franchise_own'
+      ? Number(order?.riderEarning || 0)
+      : order?.riderEarning || order?.pricing?.deliveryFee || 0,
     deliveryFee: order?.pricing?.deliveryFee || 0,
     deliveryFleet: order?.deliveryFleet,
     dispatch: order?.dispatch,

@@ -99,7 +99,7 @@ export async function listNearbyOnlineDeliveryPartners(
 ) {
   const rId = (restaurantId?._id || restaurantId).toString();
   const restaurant = await FoodRestaurant.findById(rId)
-    .select('location zoneId deliverySettings restaurantType')
+    .select('location zoneId')
     .lean();
 
   if (!restaurant?.location?.coordinates?.length) {
@@ -110,63 +110,8 @@ export async function listNearbyOnlineDeliveryPartners(
   const [rLng, rLat] = restaurant.location.coordinates;
   const capacityFullIds = await getCapacityFullDeliveryPartnerIds();
 
-  // Check for dedicated / personal delivery partners for this restaurant/franchise
-  const dedicatedRiders = await FoodDeliveryPartner.find({
-    restaurantId: new mongoose.Types.ObjectId(rId),
-    status: 'approved',
-  })
-    .select('_id status lastLat lastLng lastLocationAt name availabilityStatus')
-    .lean();
-
-  const hasDedicatedRiders = dedicatedRiders.length > 0;
-  const openForPublicDelivery = restaurant?.deliverySettings?.openForPublicDelivery !== false;
-
-  // Case 1: Restaurant has dedicated delivery partners and toggle is EXCLUSIVE (openForPublicDelivery = false)
-  // Flow: Order is ONLY visible and dispatched to their own delivery boy, not everyone in the zone.
-  if (hasDedicatedRiders && !openForPublicDelivery) {
-    const onlineDedicated = dedicatedRiders.filter(
-      (p) => p.availabilityStatus === 'online' && !capacityFullIds.has(String(p._id))
-    );
-
-    logger.info(
-      `[Dispatch] Dedicated-only delivery mode for restaurant ${rId}. Total dedicated=${dedicatedRiders.length}, online=${onlineDedicated.length}`
-    );
-
-    const dedicatedEligible = onlineDedicated.map((p) => {
-      const hasCoords = p.lastLat != null && p.lastLng != null;
-      const d = hasCoords ? haversineKm(rLat, rLng, p.lastLat, p.lastLng) : null;
-      return {
-        partnerId: p._id,
-        distanceKm: d,
-        status: p.status,
-        locationUnknown: !hasCoords,
-        isDedicated: true,
-      };
-    });
-
-    dedicatedEligible.sort((a, b) => {
-      if (a.distanceKm == null && b.distanceKm == null) return 0;
-      if (a.distanceKm == null) return 1;
-      if (b.distanceKm == null) return -1;
-      return a.distanceKm - b.distanceKm;
-    });
-
-    if (dedicatedEligible.length === 0) {
-      logger.warn(
-        `[Dispatch] Dedicated-only mode: No online dedicated riders available for restaurant ${rId}`
-      );
-      return { partners: [] };
-    }
-
-    const cashEligible = await filterPartnersByCashLimit(dedicatedEligible, {
-      requiredAmount,
-      allowOverLimitFallback,
-    });
-
-    return { partners: cashEligible };
-  }
-
-  // Case 2 & 3: Standard dispatch or Open for All Zone Riders
+  // Platform dispatch only. Franchise riders never get offers: franchise-own orders are assigned
+  // by hand from the restaurant panel (tryAutoAssign skips them), and franchise riders are not paid by admin.
   let zonePolygon = null;
   if (zoneOnly && restaurant.zoneId) {
     const zoneDoc = await FoodZone.findById(restaurant.zoneId)
@@ -181,18 +126,13 @@ export async function listNearbyOnlineDeliveryPartners(
     }
   }
 
-  // Fetch online riders: platform riders (without dedicated restaurant) + this restaurant's own dedicated riders
-  // (Excludes riders dedicated to OTHER restaurants)
+  // Fetch online platform riders (riders linked to a franchise are excluded)
   const allOnline = await FoodDeliveryPartner.find({
     availabilityStatus: 'online',
     status: 'approved',
-    $or: [
-      { restaurantId: null },
-      { restaurantId: { $exists: false } },
-      { restaurantId: new mongoose.Types.ObjectId(rId) },
-    ],
+    $or: [{ restaurantId: null }, { restaurantId: { $exists: false } }],
   })
-    .select('_id status lastLat lastLng lastLocationAt name restaurantId')
+    .select('_id status lastLat lastLng lastLocationAt name')
     .lean();
 
   const radiusEligible = [];
@@ -201,39 +141,20 @@ export async function listNearbyOnlineDeliveryPartners(
   for (const p of allOnline) {
     if (capacityFullIds.has(String(p._id))) continue;
 
-    const hasCoords = p.lastLat != null && p.lastLng != null;
-    const isOwnDedicated = p.restaurantId && String(p.restaurantId) === String(rId);
+    // Platform riders must have valid GPS coordinates within maxKm to be eligible.
+    if (p.lastLat == null || p.lastLng == null) continue;
+    const d = haversineKm(rLat, rLng, p.lastLat, p.lastLng);
+    if (!Number.isFinite(d) || d > maxKm) continue;
 
-    if (hasCoords) {
-      const d = haversineKm(rLat, rLng, p.lastLat, p.lastLng);
-      if (!Number.isFinite(d) || d > maxKm) continue;
+    const entry = {
+      partnerId: p._id,
+      distanceKm: d,
+      status: p.status,
+      locationUnknown: false,
+    };
+    radiusEligible.push(entry);
 
-      const entry = {
-        partnerId: p._id,
-        distanceKm: d,
-        status: p.status,
-        locationUnknown: false,
-        isDedicated: Boolean(isOwnDedicated),
-      };
-      radiusEligible.push(entry);
-
-      if (isOwnDedicated || !zonePolygon || isPointInPolygon(p.lastLat, p.lastLng, zonePolygon)) {
-        zoneEligible.push(entry);
-      }
-      continue;
-    }
-
-    // Only dedicated riders of this restaurant can receive offers if GPS is missing.
-    // Public platform riders must have valid GPS coordinates within maxKm to be eligible.
-    if (isOwnDedicated) {
-      const entry = {
-        partnerId: p._id,
-        distanceKm: null,
-        status: p.status,
-        locationUnknown: true,
-        isDedicated: true,
-      };
-      radiusEligible.push(entry);
+    if (!zonePolygon || isPointInPolygon(p.lastLat, p.lastLng, zonePolygon)) {
       zoneEligible.push(entry);
     }
   }
@@ -248,15 +169,8 @@ export async function listNearbyOnlineDeliveryPartners(
     }
   }
 
-  // Prioritize dedicated riders first, then sort by proximity
-  scored.sort((a, b) => {
-    if (a.isDedicated && !b.isDedicated) return -1;
-    if (!a.isDedicated && b.isDedicated) return 1;
-    if (a.distanceKm == null && b.distanceKm == null) return 0;
-    if (a.distanceKm == null) return 1;
-    if (b.distanceKm == null) return -1;
-    return a.distanceKm - b.distanceKm;
-  });
+  // Nearest first
+  scored.sort((a, b) => a.distanceKm - b.distanceKm);
 
   const picked = Number.isFinite(limit) && limit > 0
     ? scored.slice(0, limit)
@@ -362,6 +276,8 @@ export async function tryAutoAssign(orderId, options = {}) {
     {
       _id: new mongoose.Types.ObjectId(orderId),
       orderStatus: { $in: Array.from(dispatchableStatuses) },
+      // Franchise-own orders are assigned by hand from the restaurant panel, never broadcast
+      'dispatch.mode': { $ne: 'franchise_own' },
       $or: [
         { 'dispatch.status': 'unassigned' },
         {
@@ -624,6 +540,9 @@ async function resendDeliveryNotificationForOrder(order, options = {}) {
   if (order.dispatch?.status === 'accepted' && order.dispatch?.deliveryPartnerId) {
     throw new ValidationError('A delivery partner has already accepted this order.');
   }
+  if (order.dispatch?.mode === 'franchise_own') {
+    throw new ValidationError('This order is delivered by the franchise\'s own riders. Assign a rider from the orders panel.');
+  }
 
   const feeSettings = await FoodFeeSettings.findOne({ isActive: true }).lean();
   let radiusTiers = feeSettings?.dispatchRadiusTiers || [];
@@ -772,9 +691,11 @@ export async function checkRidersAvailabilityInZone({ restaurantId, zoneId } = {
     }
   }
 
+  // Platform riders only: franchise riders do not take other restaurants' orders
   const allOnline = await FoodDeliveryPartner.find({
     availabilityStatus: 'online',
     status: 'approved',
+    $or: [{ restaurantId: null }, { restaurantId: { $exists: false } }],
   })
     .select('_id status lastLat lastLng lastLocation')
     .lean();

@@ -18,8 +18,9 @@ export default function DeliverySettingsScreen() {
   const [deliveryStatus, setDeliveryStatus] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
-  const [openForPublic, setOpenForPublic] = useState(true);
-  const [savingDispatch, setSavingDispatch] = useState(false);
+  // Franchise own delivery is switched on/off by admin; riders are managed here (franchise outlets only)
+  const [isFranchise, setIsFranchise] = useState(false);
+  const [franchiseOwnDelivery, setFranchiseOwnDelivery] = useState(false);
   const [riders, setRiders] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", vehicleType: "Motorcycle", vehicleNumber: "" });
@@ -38,7 +39,8 @@ export default function DeliverySettingsScreen() {
       if (ded?.data?.success) {
         const d = ded.data.data || {};
         setRiders(d.riders || []);
-        setOpenForPublic(d.deliverySettings?.openForPublicDelivery !== false);
+        setIsFranchise(d.isFranchise === true);
+        setFranchiseOwnDelivery(d.deliverySettings?.franchiseOwnDelivery === true);
       }
     } finally {
       setLoading(false);
@@ -70,22 +72,6 @@ export default function DeliverySettingsScreen() {
     save(checked);
   };
 
-  const toggleDispatch = async (checked) => {
-    if (savingDispatch) return;
-    const prev = openForPublic;
-    try {
-      setSavingDispatch(true);
-      setOpenForPublic(checked);
-      const res = await restaurantAPI.updateDeliveryDispatchSettings({ openForPublicDelivery: checked });
-      if (res?.data?.success) toast.success(checked ? "Open for All: Platform zone riders can now also receive orders" : "Dedicated Only: Orders are now restricted exclusively to your own delivery boys");
-    } catch (e) {
-      setOpenForPublic(prev);
-      toast.error(e?.response?.data?.message || "Failed to update delivery dispatch setting");
-    } finally {
-      setSavingDispatch(false);
-    }
-  };
-
   const addRider = async () => {
     if (!form.name.trim()) return toast.error("Please enter rider name");
     const phone = form.phone.replace(/\D/g, "").slice(-10);
@@ -94,7 +80,7 @@ export default function DeliverySettingsScreen() {
       setAdding(true);
       const res = await restaurantAPI.addDedicatedRider({ name: form.name.trim(), phone, vehicleType: form.vehicleType, vehicleNumber: form.vehicleNumber.trim().toUpperCase() });
       if (res?.data?.success) {
-        toast.success("Delivery partner added successfully!");
+        toast.success("Delivery partner added. Waiting for admin approval.");
         setShowAdd(false);
         setForm({ name: "", phone: "", vehicleType: "Motorcycle", vehicleNumber: "" });
         load();
@@ -123,6 +109,7 @@ export default function DeliverySettingsScreen() {
   };
 
   const onlineCount = riders.filter((r) => r.availabilityStatus === "online").length;
+  const ownDeliveryActive = franchiseOwnDelivery && riders.some((r) => r.status === "approved");
 
   return (
     <Screen bg={palette.gray50}>
@@ -148,38 +135,37 @@ export default function DeliverySettingsScreen() {
             </View>
           </View>
 
+          {isFranchise ? (
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <View style={[styles.icon, { backgroundColor: palette.blue50 }]}>
                 <Users size={20} color={palette.blue600} />
               </View>
               <View style={{ flex: 1 }}>
-                <Txt weight={700} style={styles.h2}>Delivery Dispatch Policy</Txt>
-                <Txt style={styles.sub}>Configure who can deliver your restaurant orders</Txt>
+                <Txt weight={700} style={styles.h2}>Who Delivers Your Orders</Txt>
+                <Txt style={styles.sub}>Set by admin for your franchise outlet</Txt>
               </View>
+              <Txt weight={700} style={[styles.modeTag, ownDeliveryActive ? { color: "#6b21a8", backgroundColor: "#f3e8ff" } : { color: "#1e40af", backgroundColor: palette.blue50 }]}>
+                {ownDeliveryActive ? "Own Riders" : "Platform Riders"}
+              </Txt>
             </View>
-            {[
-              [true, "Open for All", "Platform zone riders and your personal riders can take orders."],
-              [false, "Dedicated Only", "Orders will ONLY be visible and dispatched to your personal delivery boys. Other riders in the zone cannot see or take your orders."],
-            ].map(([val, title, desc]) => (
-              <Pressable key={title} onPress={() => openForPublic !== val && toggleDispatch(val)} disabled={savingDispatch} style={[styles.opt, openForPublic === val && styles.optActive]}>
-                <View style={[styles.radio, openForPublic === val && { borderColor: rt.primary }]}>{openForPublic === val ? <View style={styles.radioDot} /> : null}</View>
-                <View style={{ flex: 1 }}>
-                  <Txt weight={700} style={{ fontSize: 14, color: palette.gray900 }}>{title}</Txt>
-                  <Txt style={{ fontSize: 12, color: palette.gray600, marginTop: 2 }}>{desc}</Txt>
-                </View>
-              </Pressable>
-            ))}
-            {!openForPublic && riders.length === 0 ? (
+            <Txt style={{ fontSize: 12, color: palette.gray600, lineHeight: 18 }}>
+              {ownDeliveryActive
+                ? "New orders are delivered by your own delivery boys. Open an order and tap Assign rider. You pay your riders; COD cash they collect is handed to your outlet and adjusted in your payout."
+                : "New orders are delivered by platform delivery partners in your zone. Contact admin to switch to your own delivery boys."}
+            </Txt>
+            {franchiseOwnDelivery && !ownDeliveryActive ? (
               <View style={styles.warn}>
                 <AlertTriangle size={16} color="#b45309" />
                 <Txt style={{ fontSize: 12, color: "#92400e", flex: 1 }}>
-                  <Txt weight={700} style={{ fontSize: 12, color: "#92400e" }}>Warning:</Txt> You have selected "Dedicated Only" delivery, but have not registered any delivery partners yet. Add a rider below to avoid missed orders.
+                  <Txt weight={700} style={{ fontSize: 12, color: "#92400e" }}>No approved riders yet:</Txt> own delivery is enabled, but orders use platform riders until admin approves one of your delivery partners.
                 </Txt>
               </View>
             ) : null}
           </View>
+          ) : null}
 
+          {isFranchise ? (
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <View style={{ flex: 1 }}>
@@ -202,6 +188,11 @@ export default function DeliverySettingsScreen() {
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                       <View style={[styles.dot, { backgroundColor: r.availabilityStatus === "online" ? palette.green500 : palette.gray300 }]} />
                       <Txt weight={700} style={{ fontSize: 14, color: palette.gray900 }}>{r.name}</Txt>
+                      {r.status !== "approved" ? (
+                        <Txt weight={700} style={[styles.modeTag, r.status === "rejected" ? { color: "#b91c1c", backgroundColor: "#fee2e2" } : { color: "#92400e", backgroundColor: "#fef3c7" }]}>
+                          {r.status === "rejected" ? "Rejected" : "Pending approval"}
+                        </Txt>
+                      ) : null}
                     </View>
                     <Txt style={{ fontSize: 12, color: palette.gray500, marginTop: 2 }}>{[r.phone, r.vehicleType, r.vehicleNumber].filter(Boolean).join(" • ")}</Txt>
                   </View>
@@ -217,9 +208,10 @@ export default function DeliverySettingsScreen() {
               ))
             )}
             <Txt style={{ fontSize: 11, color: palette.gray500, marginTop: 10 }}>
-              <Txt weight={700} style={{ fontSize: 11, color: palette.gray600 }}>How rider login works:</Txt> Registered delivery partners simply open the Delivery Partner App and log in with their registered mobile number.
+              <Txt weight={700} style={{ fontSize: 11, color: palette.gray600 }}>How rider login works:</Txt> Registered delivery partners simply open the Delivery Partner App and log in with their registered mobile number. Orders you assign appear on their trip screen.
             </Txt>
           </View>
+          ) : null}
         </ScrollView>
       )}
 
@@ -304,11 +296,8 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, color: palette.gray500, marginTop: 2 },
   statusBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 10 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  opt: { flexDirection: "row", gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: palette.gray200, marginBottom: 8 },
-  optActive: { borderColor: rt.primary, backgroundColor: rt.primarySoft },
-  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: palette.gray300, alignItems: "center", justifyContent: "center", marginTop: 2 },
-  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: rt.primary },
   warn: { flexDirection: "row", gap: 8, padding: 10, borderRadius: 10, backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a" },
+  modeTag: { fontSize: 11, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: "hidden" },
   addBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: rt.primary, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
   rider: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, borderTopWidth: 1, borderTopColor: palette.gray50 },
   iconBtn: { padding: 8 },

@@ -46,6 +46,10 @@ before(async () => {
     await mongoose.connect(replSet.getUri(), { dbName: 'finance_test' });
     // Hard stop: never run these against anything but the in-memory server
     assert.match(String(mongoose.connection.host), /127\.0\.0\.1|localhost/);
+    // Without Redis, order events run inline and their processor calls connectDB(): point it at the
+    // in-memory server too, so it reuses this connection instead of reaching for the real database.
+    const { config } = await import('../src/config/env.js');
+    config.mongodbUri = replSet.getUri();
 
     ({ FoodTransaction } = await import('../src/modules/food/orders/models/foodTransaction.model.js'));
     ({ FoodOrder } = await import('../src/modules/food/orders/models/order.model.js'));
@@ -362,6 +366,101 @@ test('payout: a restaurant balance is derived from delivered, captured orders mi
     const after = await payoutBalances.getRestaurantBalances(restaurantId);
     assert.equal(after.available, 150);
     assert.equal(after.pendingWithdrawals, 50);
+});
+
+test('payout: COD a franchise rider handed to the franchise comes off its balance; any excess is owed to admin', opts, async () => {
+    const restaurantId = oid();
+    // Online order: franchise earns 200 and holds nothing
+    await makeOrder({ method: 'razorpay', paid: true, total: 250, orderStatus: 'delivered', restaurantId });
+    // COD delivered by its own rider: franchise earns 200 but already holds the full 250 cash
+    const cod = await makeOrder({ method: 'cash', paid: true, total: 250, orderStatus: 'delivered', restaurantId });
+    await FoodTransaction.updateOne({ orderId: cod.orderId }, { $set: { 'settlement.cashCollectedByRestaurant': true } });
+
+    const mixed = await payoutBalances.getRestaurantBalances(restaurantId);
+    assert.equal(mixed.earned, 400);
+    assert.equal(mixed.cashHeld, 250);
+    assert.equal(mixed.available, 150);
+    assert.equal(mixed.dueToAdmin, 0);
+
+    // Two more held-cash COD orders: franchise now holds more than it earned
+    for (let i = 0; i < 2; i += 1) {
+        const more = await makeOrder({ method: 'cash', paid: true, total: 250, orderStatus: 'delivered', restaurantId });
+        await FoodTransaction.updateOne({ orderId: more.orderId }, { $set: { 'settlement.cashCollectedByRestaurant': true } });
+    }
+    const owing = await payoutBalances.getRestaurantBalances(restaurantId);
+    assert.equal(owing.earned, 800);
+    assert.equal(owing.cashHeld, 750);
+    assert.equal(owing.available, 50);
+
+    const three = await makeOrder({ method: 'cash', paid: true, total: 250, orderStatus: 'delivered', restaurantId });
+    await FoodTransaction.updateOne({ orderId: three.orderId }, { $set: { 'settlement.cashCollectedByRestaurant': true } });
+    const negative = await payoutBalances.getRestaurantBalances(restaurantId);
+    assert.equal(negative.available, 0);
+    assert.equal(negative.dueToAdmin, 0); // 1000 earned - 1000 held
+
+    const four = await makeOrder({ method: 'cash', paid: true, total: 250, orderStatus: 'delivered', restaurantId });
+    await FoodTransaction.updateOne({ orderId: four.orderId }, { $set: { 'settlement.cashCollectedByRestaurant': true } });
+    const due = await payoutBalances.getRestaurantBalances(restaurantId);
+    assert.equal(due.available, 0);
+    assert.equal(due.dueToAdmin, 50); // 1200 earned - 1250 held
+});
+
+test('payout: a franchise rider holds no admin cash for franchise-own COD orders', opts, async () => {
+    const riderId = oid();
+    const platform = await makeOrder({ method: 'cash', paid: true, total: 300, orderStatus: 'delivered' });
+    const franchise = await makeOrder({ method: 'cash', paid: true, total: 500, orderStatus: 'delivered' });
+    await FoodOrder.collection.updateOne({ _id: platform.orderId }, { $set: { 'dispatch.deliveryPartnerId': riderId, 'dispatch.mode': 'platform', riderEarning: 40 } });
+    await FoodOrder.collection.updateOne({ _id: franchise.orderId }, { $set: { 'dispatch.deliveryPartnerId': riderId, 'dispatch.mode': 'franchise_own', riderEarning: 10 } });
+
+    const balances = await payoutBalances.getRiderBalances(riderId);
+    assert.equal(balances.cashInHand, 300); // only the platform COD is owed to admin
+    assert.equal(balances.totalEarned, 50); // platform pay 40 + franchise-order tip 10
+});
+
+test('franchise delivery: outlet assigns, swaps and removes its own rider; never after pickup or to another outlet\'s rider', opts, async () => {
+    const dedicated = await import('../src/modules/food/restaurant/services/dedicatedDelivery.service.js');
+    const { FoodDeliveryPartner } = await import('../src/modules/food/delivery/models/deliveryPartner.model.js');
+    const { FoodRestaurant } = await import('../src/modules/food/restaurant/models/restaurant.model.js');
+
+    const restaurantId = oid();
+    const otherRestaurantId = oid();
+    await FoodRestaurant.collection.insertOne({ _id: restaurantId, restaurantType: 'franchise', deliverySettings: { franchiseOwnDelivery: true } });
+    const [riderA, riderB, stranger] = [oid(), oid(), oid()];
+    await FoodDeliveryPartner.collection.insertMany([
+        { _id: riderA, name: 'A', phone: '9000000001', status: 'approved', restaurantId, partnerType: 'dedicated' },
+        { _id: riderB, name: 'B', phone: '9000000002', status: 'approved', restaurantId, partnerType: 'dedicated' },
+        { _id: stranger, name: 'C', phone: '9000000003', status: 'approved', restaurantId: otherRestaurantId, partnerType: 'dedicated' }
+    ]);
+    assert.equal(await dedicated.isFranchiseOwnDeliveryActive(restaurantId), true);
+
+    const { orderId } = await makeOrder({ method: 'cash', orderStatus: 'preparing', restaurantId });
+    await FoodOrder.collection.updateOne({ _id: orderId }, { $set: { dispatch: { mode: 'franchise_own', status: 'unassigned' }, statusHistory: [] } });
+
+    await assert.rejects(dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(stranger)));
+
+    await dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(riderA));
+    let o = await order(orderId);
+    assert.equal(o.dispatch.status, 'accepted');
+    assert.equal(String(o.dispatch.deliveryPartnerId), String(riderA));
+
+    await dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(riderB));
+    o = await order(orderId);
+    assert.equal(String(o.dispatch.deliveryPartnerId), String(riderB));
+
+    await dedicated.unassignOwnRiderFromOrder(String(restaurantId), String(orderId));
+    o = await order(orderId);
+    assert.equal(o.dispatch.status, 'unassigned');
+    assert.equal(o.dispatch.deliveryPartnerId, null);
+    assert.equal(o.statusHistory.length, 3);
+
+    await dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(riderA));
+    await FoodOrder.collection.updateOne({ _id: orderId }, { $set: { orderStatus: 'picked_up' } });
+    await assert.rejects(dedicated.unassignOwnRiderFromOrder(String(restaurantId), String(orderId)));
+    await assert.rejects(dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(riderB)));
+
+    // Platform orders cannot be touched from the franchise panel
+    const platform = await makeOrder({ method: 'cash', orderStatus: 'preparing', restaurantId });
+    await assert.rejects(dedicated.assignOwnRiderToOrder(String(restaurantId), String(platform.orderId), String(riderA)));
 });
 
 test('payout: simultaneous withdrawal requests can never over-withdraw', opts, async () => {

@@ -34,6 +34,7 @@ import {
   notifyOwnerSafely,
   notifyOwnersSafely,
   pushStatusHistory,
+  resolveRiderEarning,
   sanitizeOrderForExternal,
   isStatusAdvance,
 } from './order.helpers.js';
@@ -81,6 +82,8 @@ export async function getPartnerCashCapacity(deliveryPartnerId) {
         $match: {
           'dispatch.deliveryPartnerId': partnerObjectId,
           orderStatus: 'delivered',
+          // cash from franchise-own orders is handed to the franchise, not owed to admin
+          'dispatch.mode': { $ne: 'franchise_own' },
         },
       },
       {
@@ -266,8 +269,8 @@ export async function getCurrentTripDelivery(deliveryPartnerId) {
     out.pricing = tx.pricing || out.pricing;
     out.amounts = tx.amounts || out.amounts;
     out.transactionStatus = tx.status || out.transactionStatus;
-out.riderEarning = Number(order.riderEarning || order.deliveryEarning || order.pricing?.deliveryFee || 30);
-out.earnings = out.riderEarning;
+    out.riderEarning = resolveRiderEarning(order);
+    out.earnings = out.riderEarning;
     if (tx.status === 'captured' || String(order.payment?.status || '').toLowerCase() === 'paid') {
       out.payment = { ...(out.payment || {}), status: 'paid' };
       out.paymentStatus = 'paid';
@@ -307,8 +310,8 @@ export async function getActiveOrdersDelivery(deliveryPartnerId) {
       out.pricing = tx.pricing || out.pricing;
       out.amounts = tx.amounts || out.amounts;
       out.transactionStatus = tx.status || out.transactionStatus;
-out.riderEarning = Number(order.riderEarning || order.deliveryEarning || order.pricing?.deliveryFee || 30);
-out.earnings = out.riderEarning;
+    out.riderEarning = resolveRiderEarning(order);
+    out.earnings = out.riderEarning;
       if (tx.status === 'captured' || String(order.payment?.status || '').toLowerCase() === 'paid') {
         out.payment = { ...(out.payment || {}), status: 'paid' };
         out.paymentStatus = 'paid';
@@ -353,8 +356,8 @@ export async function getDeliveredOrdersDelivery(deliveryPartnerId, query = {}) 
       out.pricing = tx.pricing || out.pricing;
       out.amounts = tx.amounts || out.amounts;
       out.transactionStatus = tx.status || out.transactionStatus;
-out.riderEarning = Number(order.riderEarning || order.deliveryEarning || order.pricing?.deliveryFee || 30);
-out.earnings = out.riderEarning;
+    out.riderEarning = resolveRiderEarning(order);
+    out.earnings = out.riderEarning;
       if (tx.status === 'captured' || String(order.payment?.status || '').toLowerCase() === 'paid') {
         out.payment = { ...(out.payment || {}), status: 'paid' };
         out.paymentStatus = 'paid';
@@ -852,6 +855,29 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId, reason = '
     orderId: order._id.toString(),
     deliveryPartnerId,
   });
+
+  if (order.dispatch?.mode === 'franchise_own') {
+    // No auto-dispatch for franchise-own orders: ask the franchise to pick another of its riders.
+    try {
+      getIO()?.to(rooms.restaurant(order.restaurantId)).emit('order_status_update', {
+        orderMongoId: order._id.toString(),
+        orderId: order._id.toString(),
+        orderStatus: order.orderStatus,
+        dispatchStatus: 'unassigned',
+      });
+    } catch (error) {
+      logger.warn(`Franchise rider reject socket failed: ${error?.message || error}`);
+    }
+    void notifyOwnerSafely(
+      { ownerType: 'RESTAURANT', ownerId: order.restaurantId },
+      {
+        title: 'Rider declined the order',
+        body: `Your rider declined Order #${order.order_id || order._id.toString()}. Please assign another delivery partner.`,
+        data: { type: 'delivery_rejected', orderId: order._id.toString(), orderMongoId: order._id.toString(), link: '/food/restaurant/orders' },
+      },
+    );
+    return order.toObject();
+  }
 
   void dispatchService
     .tryAutoAssign(order._id, {
@@ -1365,6 +1391,15 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
     finalPayMethod === 'cash' 
       ? 'cod_marked_paid_on_delivery' 
       : (finalPayMethod === 'razorpay_qr' ? 'cod_collect_qr_settled' : 'payment_snapshot_sync');
+
+  // Franchise's own rider hands COD cash to the franchise: record that the franchise holds it,
+  // so its payout is reduced by what it owes admin (everything except its own share).
+  if (finalPayMethod === 'cash' && order.dispatch?.mode === 'franchise_own') {
+    await FoodTransaction.updateOne(
+      { orderId: order._id },
+      { $set: { 'settlement.cashCollectedByRestaurant': true } },
+    );
+  }
 
   if (finalPayMethod !== 'cash') {
     // Already-paid orders are a no-op here (capturePayment is idempotent)

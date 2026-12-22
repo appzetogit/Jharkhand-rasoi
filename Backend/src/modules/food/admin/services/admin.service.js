@@ -840,7 +840,10 @@ export async function getTransactionReport(query = {}) {
                 : platformFeeDerived;
 
         const deliveryFeeUser = Number(pricing.deliveryFee || 0);
-        const deliveryCostAdmin = Number(tx.amounts?.riderShare) || Number(order.riderEarning) || 30;
+        // franchise-own orders cost admin only the rider's tip (no ₹30 default)
+        const deliveryCostAdmin = order.dispatch?.mode === 'franchise_own'
+            ? Number(tx.amounts?.riderShare || 0)
+            : Number(tx.amounts?.riderShare) || Number(order.riderEarning) || 30;
         const deliveryGstAdmin = deliveryCostAdmin * 0.18;
 
         const isDelivered = order.orderStatus === 'delivered';
@@ -958,7 +961,7 @@ export async function getTransactionReport(query = {}) {
 
             // Breakdown
             const deliveryFeeUser = Number(pricing.deliveryFee || 0);
-            const deliveryCostAdmin = riderShare || 30;
+            const deliveryCostAdmin = order.dispatch?.mode === 'franchise_own' ? riderShare : riderShare || 30;
             const deliveryGstAdmin = deliveryCostAdmin * 0.18;
 
             adminEarningBreakdown.deliveryProfit += (deliveryFeeUser - deliveryCostAdmin - deliveryGstAdmin);
@@ -2667,7 +2670,14 @@ export async function updateRestaurantById(id, body = {}) {
     if (body.restaurantType !== undefined && ['independent', 'franchise'].includes(body.restaurantType)) {
         doc.restaurantType = body.restaurantType;
     }
-    
+    // Franchise own delivery (affects new orders only; orders already placed keep their delivery mode)
+    if (body.franchiseOwnDelivery !== undefined) {
+        doc.set('deliverySettings.franchiseOwnDelivery', parseBooleanLike(body.franchiseOwnDelivery, 'franchiseOwnDelivery'));
+    }
+    if (doc.restaurantType !== 'franchise' && doc.deliverySettings?.franchiseOwnDelivery) {
+        doc.set('deliverySettings.franchiseOwnDelivery', false);
+    }
+
     if (body.discount !== undefined) {
         const disc = Number(body.discount);
         if (Number.isFinite(disc) && disc >= 0 && disc <= 100) {
@@ -3963,6 +3973,7 @@ export async function getDeliveryJoinRequests(query) {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
+        .populate('restaurantId', 'restaurantName')
         .lean();
 
     const requests = list.map((doc, index) => ({
@@ -3977,7 +3988,9 @@ export async function getDeliveryJoinRequests(query) {
         status: doc.status === 'rejected' ? 'denied' : doc.status,
         rejectionReason: doc.rejectionReason || undefined,
         profilePhoto: doc.profilePhoto || null,
-        profileImage: doc.profilePhoto ? { url: doc.profilePhoto } : null
+        profileImage: doc.profilePhoto ? { url: doc.profilePhoto } : null,
+        // Set when a franchise registered this rider as its own delivery boy
+        franchiseName: doc.restaurantId?.restaurantName || null
     }));
 
     return { requests };
@@ -4738,9 +4751,11 @@ export async function checkEarningAddonCompletions(deliveryPartnerId, _force = f
             if (existing) continue;
 
             // Count orders delivered by this partner during the offer period.
+            // Franchise-own deliveries are paid by the franchise, so they never earn admin incentives.
             const orderCount = await FoodOrder.countDocuments({
                 'dispatch.deliveryPartnerId': pId,
                 orderStatus: 'delivered',
+                'dispatch.mode': { $ne: 'franchise_own' },
                 createdAt: { $gte: offer.startDate, $lte: offer.endDate }
             });
 
@@ -4921,6 +4936,8 @@ export async function approveDeliveryPartner(id) {
         console.error('Failed to send delivery partner approval notification:', e);
     }
 
+    await notifyFranchiseOfRiderDecision(partner, 'approved');
+
     // Referral crediting: on approval, credit the referrer partner's pocket balance via DeliveryBonusTransaction.
     try {
         const referrerId = partner.referredBy ? String(partner.referredBy) : '';
@@ -5006,8 +5023,33 @@ export async function rejectDeliveryPartner(id, reason) {
         } catch (e) {
             console.error('Failed to send delivery partner rejection notification:', e);
         }
+        await notifyFranchiseOfRiderDecision(updated, 'rejected', reason);
     }
     return updated;
+}
+
+/** Tell a franchise outlet when admin approves/rejects a rider it registered. Never throws. */
+async function notifyFranchiseOfRiderDecision(partner, decision, reason) {
+    if (!partner?.restaurantId || partner.partnerType !== 'dedicated') return;
+    try {
+        const { notifyOwnerSafely } = await import('../../../../core/notifications/firebase.service.js');
+        const approved = decision === 'approved';
+        await notifyOwnerSafely(
+            { ownerType: 'RESTAURANT', ownerId: partner.restaurantId },
+            {
+                title: approved ? 'Delivery partner approved' : 'Delivery partner rejected',
+                body: approved
+                    ? `${partner.name || 'Your rider'} is approved. You can now assign orders to them.`
+                    : `${partner.name || 'Your rider'} was not approved by admin.${reason ? ` Reason: ${reason}` : ''}`,
+                data: {
+                    type: approved ? 'franchise_rider_approved' : 'franchise_rider_rejected',
+                    partnerId: String(partner._id)
+                }
+            }
+        );
+    } catch (e) {
+        console.error('Failed to notify franchise about rider decision:', e);
+    }
 }
 
 export async function deleteDeliveryPartner(id) {

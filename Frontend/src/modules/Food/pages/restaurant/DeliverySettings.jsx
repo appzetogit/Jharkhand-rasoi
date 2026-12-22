@@ -39,11 +39,11 @@ export default function DeliverySettings() {
   const [pendingStatus, setPendingStatus] = useState(false)
   const [savingStatus, setSavingStatus] = useState(false)
 
-  // Dedicated delivery settings
-  const [openForPublicDelivery, setOpenForPublicDelivery] = useState(true)
+  // Franchise own delivery (switched on/off by admin; riders managed here)
+  const [isFranchise, setIsFranchise] = useState(false)
+  const [franchiseOwnDelivery, setFranchiseOwnDelivery] = useState(false)
   const [dedicatedRiders, setDedicatedRiders] = useState([])
   const [loadingDedicated, setLoadingDedicated] = useState(false)
-  const [savingDispatchToggle, setSavingDispatchToggle] = useState(false)
 
   // Add rider modal & form state
   const [showAddRiderModal, setShowAddRiderModal] = useState(false)
@@ -107,7 +107,8 @@ export default function DeliverySettings() {
       if (dedicatedRes?.data?.success) {
         const data = dedicatedRes.data.data || {}
         setDedicatedRiders(data.riders || [])
-        setOpenForPublicDelivery(data.deliverySettings?.openForPublicDelivery !== false)
+        setIsFranchise(data.isFranchise === true)
+        setFranchiseOwnDelivery(data.deliverySettings?.franchiseOwnDelivery === true)
       }
     } catch (err) {
       debugError("Error loading delivery settings:", err)
@@ -149,31 +150,6 @@ export default function DeliverySettings() {
     }
   }
 
-  // Toggle Public vs Dedicated dispatch mode
-  const handleToggleDispatchMode = async (checked) => {
-    if (savingDispatchToggle) return
-    const prev = openForPublicDelivery
-    try {
-      setSavingDispatchToggle(true)
-      setOpenForPublicDelivery(checked)
-      const res = await restaurantAPI.updateDeliveryDispatchSettings({
-        openForPublicDelivery: checked,
-      })
-      if (res?.data?.success) {
-        showToast(
-          checked
-            ? "Open for All: Platform zone riders can now also receive orders"
-            : "Dedicated Only: Orders are now restricted exclusively to your own delivery boys"
-        )
-      }
-    } catch (err) {
-      setOpenForPublicDelivery(prev)
-      showToast(err?.response?.data?.message || "Failed to update delivery dispatch setting")
-    } finally {
-      setSavingDispatchToggle(false)
-    }
-  }
-
   // Add dedicated rider
   const handleAddRiderSubmit = async (e) => {
     e.preventDefault()
@@ -196,7 +172,7 @@ export default function DeliverySettings() {
         vehicleNumber: riderForm.vehicleNumber.trim().toUpperCase(),
       })
       if (res?.data?.success) {
-        showToast("Delivery partner added successfully!")
+        showToast("Delivery partner added. Waiting for admin approval.")
         setShowAddRiderModal(false)
         setRiderForm({
           name: "",
@@ -232,6 +208,7 @@ export default function DeliverySettings() {
   }
 
   const onlineRidersCount = dedicatedRiders.filter((r) => r.availabilityStatus === "online").length
+  const ownDeliveryActive = franchiseOwnDelivery && dedicatedRiders.some((r) => r.status === "approved")
 
   return (
     <div className="restaurant-page min-h-full bg-gray-50 pb-16">
@@ -302,67 +279,58 @@ export default function DeliverySettings() {
           </Card>
         </motion.div>
 
-        {/* Section 2: Dispatch Mode (Dedicated vs Public Riders) */}
+        {/* Section 2: Who delivers (franchise own delivery is switched on/off by admin) */}
+        {isFranchise && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.05 }}>
           <Card className="bg-white border-gray-200 shadow-sm">
             <CardContent className="p-5">
               <div className="flex items-center gap-3 mb-3">
-                <div className={`p-2.5 rounded-xl ${openForPublicDelivery ? "bg-blue-50 text-blue-600" : "bg-purple-50 text-purple-600"}`}>
+                <div className={`p-2.5 rounded-xl ${ownDeliveryActive ? "bg-purple-50 text-purple-600" : "bg-blue-50 text-blue-600"}`}>
                   <Radio className="w-5 h-5" />
                 </div>
                 <div className="flex-1">
-                  <h2 className="text-base font-bold text-gray-900">Delivery Dispatch Policy</h2>
-                  <p className="text-xs text-gray-500">Configure who can deliver your restaurant orders</p>
+                  <h2 className="text-base font-bold text-gray-900">Who Delivers Your Orders</h2>
+                  <p className="text-xs text-gray-500">Set by admin for your franchise outlet</p>
                 </div>
                 <span
                   className={`text-xs px-2.5 py-1 rounded-full font-semibold ${
-                    openForPublicDelivery
-                      ? "bg-blue-100 text-blue-800"
-                      : "bg-purple-100 text-purple-800"
+                    ownDeliveryActive ? "bg-purple-100 text-purple-800" : "bg-blue-100 text-blue-800"
                   }`}
                 >
-                  {openForPublicDelivery ? "Open for All" : "Dedicated Only"}
+                  {ownDeliveryActive ? "Own Riders" : "Platform Riders"}
                 </span>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-gray-900">
-                    Open Delivery for All Platform Riders
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    {openForPublicDelivery ? (
-                      <span className="text-gray-600">
-                        Orders can be delivered by <strong>any available delivery rider in your zone</strong>. Your own delivery boys are prioritized first.
-                      </span>
-                    ) : (
-                      <span className="text-purple-700 font-medium">
-                        Orders will <strong>ONLY be visible and dispatched to your personal delivery boys</strong>. Other riders in the zone cannot see or take your orders.
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <Switch
-                  checked={openForPublicDelivery}
-                  onCheckedChange={handleToggleDispatchMode}
-                  disabled={savingDispatchToggle}
-                  className="data-[state=checked]:bg-blue-600 data-[state=unchecked]:bg-purple-600"
-                />
-              </div>
+              <p className="mt-4 pt-3 border-t border-gray-100 text-xs text-gray-600 leading-relaxed">
+                {ownDeliveryActive ? (
+                  <>
+                    New orders are delivered by <strong>your own delivery boys</strong>. Assign a rider to each order from the
+                    Orders screen using <strong>Assign rider</strong>. Your riders are paid by you; cash they collect on COD
+                    orders is handed to your outlet and adjusted in your payout.
+                  </>
+                ) : (
+                  <>
+                    New orders are delivered by <strong>platform delivery partners</strong> in your zone, like any restaurant.
+                    Contact admin to switch to your own delivery boys.
+                  </>
+                )}
+              </p>
 
-              {!openForPublicDelivery && dedicatedRiders.length === 0 && (
+              {franchiseOwnDelivery && !ownDeliveryActive && (
                 <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-800">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Warning:</strong> You have selected "Dedicated Only" delivery, but have not registered any delivery partners yet. Add a rider below to avoid delivery delays.
+                    <strong>Own delivery is enabled but you have no approved riders yet.</strong> Orders will use platform riders until admin approves at least one of your delivery partners.
                   </span>
                 </div>
               )}
             </CardContent>
           </Card>
         </motion.div>
+        )}
 
-        {/* Section 3: Personal Delivery Partners List */}
+        {/* Section 3: Personal Delivery Partners List (franchise outlets only) */}
+        {isFranchise && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.1 }}>
           <Card className="bg-white border-gray-200 shadow-sm">
             <CardContent className="p-5">
@@ -397,7 +365,7 @@ export default function DeliverySettings() {
                   </div>
                   <h3 className="text-sm font-bold text-gray-900 mb-1">No Personal Riders Added</h3>
                   <p className="text-xs text-gray-500 max-w-md mx-auto mb-4">
-                    Have your own in-house delivery staff? Add them here so customer orders are automatically offered to your own riders.
+                    Have your own in-house delivery staff? Add them here, then assign them to orders from the Orders screen.
                   </p>
                   <button
                     onClick={() => setShowAddRiderModal(true)}
@@ -438,6 +406,15 @@ export default function DeliverySettings() {
                                 <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? "bg-emerald-500 animate-pulse" : "bg-gray-400"}`} />
                                 {isOnline ? "Online" : "Offline"}
                               </span>
+                              {rider.status !== "approved" && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                                    rider.status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  {rider.status === "rejected" ? "Rejected by admin" : "Pending approval"}
+                                </span>
+                              )}
                             </div>
 
                             <p className="text-xs text-gray-600 flex items-center gap-1.5 mt-1">
@@ -475,12 +452,13 @@ export default function DeliverySettings() {
                   <code className="bg-blue-100/80 px-1.5 py-0.5 rounded text-[11px] font-mono text-blue-950 font-semibold">
                     /delivery/login
                   </code>{" "}
-                  and log in using their 10-digit mobile number with OTP. They switch their toggle to "Online" to begin receiving orders.
+                  and log in using their 10-digit mobile number with OTP. Orders you assign to them appear on their trip screen.
                 </div>
               </div>
             </CardContent>
           </Card>
         </motion.div>
+        )}
       </div>
 
       {/* Modal: Add Dedicated Rider */}
@@ -560,7 +538,7 @@ export default function DeliverySettings() {
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-900">
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <span>
-              This rider will be pre-approved and linked directly to your outlet.
+              Admin will verify and approve this rider. You can assign orders to them once approved.
             </span>
           </div>
 
@@ -598,7 +576,7 @@ export default function DeliverySettings() {
             Unlink Delivery Partner?
           </h3>
           <p className="text-xs text-gray-600 mb-5">
-            Are you sure you want to remove <strong>{riderToDelete?.name}</strong> ({riderToDelete?.phone}) from your restaurant? They will no longer receive your exclusive orders.
+            Are you sure you want to remove <strong>{riderToDelete?.name}</strong> ({riderToDelete?.phone}) from your restaurant? You will no longer be able to assign orders to them.
           </p>
 
           <div className="flex gap-2.5 w-full">

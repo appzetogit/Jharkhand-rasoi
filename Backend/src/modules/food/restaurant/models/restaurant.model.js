@@ -314,6 +314,8 @@ const restaurantSchema = new mongoose.Schema(
     deliverySettings: {
       hasDedicatedDelivery: { type: Boolean, default: false },
       openForPublicDelivery: { type: Boolean, default: true },
+      /** Admin switch (franchise outlets only): ON = orders go to the franchise's own riders, assigned by the franchise, no rider pay from admin. */
+      franchiseOwnDelivery: { type: Boolean, default: false },
     },
   },
   {

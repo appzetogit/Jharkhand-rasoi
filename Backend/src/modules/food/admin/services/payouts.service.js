@@ -33,7 +33,7 @@ function payoutOf(shareMap, order, subtotal, packagingFee, commission) {
  * 1. Filter by deliveryState.deliveredAt for date filtering
  * 2. Only include orderStatus = 'delivered' for payout math
  * 3. totalPaid = sum of ALL approved withdrawals for that restaurant (unfiltered by date)
- * 4. totalRemaining = totalPayout - totalPaid + totalAdjustments
+ * 4. totalRemaining = totalPayout - totalPaid + totalAdjustments - COD cash held by franchises (own riders)
  * 5. Includes all restaurants (active, approved, banned, inactive).
  */
 export async function getPayoutSummary(query = {}) {
@@ -119,11 +119,27 @@ export async function getPayoutSummary(query = {}) {
                             }
                         }
                     }
+                },
+                // COD a franchise's own rider collected and handed to the franchise
+                cashHeld: {
+                    $sum: {
+                        $let: {
+                            vars: { t: { $arrayElemAt: ['$tx', 0] } },
+                            in: {
+                                $cond: [
+                                    { $eq: ['$$t.settlement.cashCollectedByRestaurant', true] },
+                                    { $ifNull: ['$$t.amounts.totalCustomerPaid', 0] },
+                                    0
+                                ]
+                            }
+                        }
+                    }
                 }
             }
         }
     ]);
     const totalPayout = Math.max(0, Math.round((payoutAgg[0]?.total || 0) * 100) / 100);
+    const totalCashHeldByRestaurant = Math.round((payoutAgg[0]?.cashHeld || 0) * 100) / 100;
 
     // Rule 3: Do NOT filter totalPaid by date!
     // totalPaid = sum of ALL approved withdrawals for that restaurant
@@ -154,7 +170,8 @@ export async function getPayoutSummary(query = {}) {
     ]);
     const totalAdjustments = Math.round((adjAgg[0]?.total || 0) * 100) / 100;
 
-    const totalRemaining = Math.max(0, Math.round((totalPayout - totalPaid + totalAdjustments) * 100) / 100);
+    const netRemaining = Math.round((totalPayout - totalPaid + totalAdjustments - totalCashHeldByRestaurant) * 100) / 100;
+    const totalRemaining = Math.max(0, netRemaining);
 
     return {
         totalRevenue,
@@ -165,6 +182,9 @@ export async function getPayoutSummary(query = {}) {
         totalPlatformFee,
         totalPaid,
         totalAdjustments,
+        totalCashHeldByRestaurant,
+        // franchise holds more COD cash than it earned: it owes admin this much
+        totalDueToAdmin: Math.max(0, -netRemaining),
         totalRemaining
     };
 }

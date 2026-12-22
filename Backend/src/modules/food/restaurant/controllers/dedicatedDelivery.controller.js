@@ -41,3 +41,27 @@ export const updateDeliveryDispatchToggleController = async (req, res, next) => 
     next(error);
   }
 };
+
+export const assignOwnRiderController = async (req, res, next) => {
+  try {
+    const restaurantId = req.user?.userId;
+    const order = await dedicatedDeliveryService.assignOwnRiderToOrder(
+      restaurantId,
+      req.params.orderId,
+      req.body?.riderId,
+    );
+    return sendResponse(res, 200, 'Delivery partner assigned', { order });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const unassignOwnRiderController = async (req, res, next) => {
+  try {
+    const restaurantId = req.user?.userId;
+    const order = await dedicatedDeliveryService.unassignOwnRiderFromOrder(restaurantId, req.params.orderId);
+    return sendResponse(res, 200, 'Delivery partner removed from order', { order });
+  } catch (error) {
+    next(error);
+  }
+};

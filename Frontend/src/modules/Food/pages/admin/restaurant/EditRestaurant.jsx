@@ -68,6 +68,7 @@ const normalizeDetailsFormFromRestaurant = (restaurant) => {
   return {
     name: restaurant?.name || restaurant?.restaurantName || "",
     restaurantType: restaurant?.restaurantType || "independent",
+    franchiseOwnDelivery: restaurant?.deliverySettings?.franchiseOwnDelivery === true,
     pureVegRestaurant:
       typeof restaurant?.pureVegRestaurant === "boolean"
         ? restaurant.pureVegRestaurant
@@ -304,6 +305,8 @@ export default function EditRestaurant() {
       const payload = {
         name: detailsForm.name,
         restaurantType: detailsForm.restaurantType || "independent",
+        franchiseOwnDelivery:
+          detailsForm.restaurantType === "franchise" && detailsForm.franchiseOwnDelivery === true,
         pureVegRestaurant: detailsForm.pureVegRestaurant === true,
         ownerName: detailsForm.ownerName,
         ownerEmail: detailsForm.ownerEmail,
@@ -461,6 +464,40 @@ export default function EditRestaurant() {
                     </button>
                   </div>
                 </div>
+                {detailsForm.restaurantType === "franchise" && (
+                  <div>
+                    <Label>Franchise Delivery</Label>
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetailsForm((p) => ({ ...p, franchiseOwnDelivery: false }))}
+                        className={`px-3 py-1.5 text-xs rounded-full border cursor-pointer ${
+                          detailsForm.franchiseOwnDelivery !== true
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        Platform delivery
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsForm((p) => ({ ...p, franchiseOwnDelivery: true }))}
+                        className={`px-3 py-1.5 text-xs rounded-full border cursor-pointer ${
+                          detailsForm.franchiseOwnDelivery === true
+                            ? "bg-purple-700 text-white border-purple-700 shadow-sm"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        Own delivery boys
+                      </button>
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-slate-500 leading-snug">
+                      {detailsForm.franchiseOwnDelivery === true
+                        ? "Franchise assigns its own riders to each order. Admin pays them no delivery fee (customer still pays it; tips go to the rider). COD cash goes to the franchise and is deducted from its payout. Applies to new orders."
+                        : "Orders go to platform delivery partners, paid by admin, like a normal restaurant. Applies to new orders."}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <Label>Pure Veg</Label>
                   <div className="mt-2 flex items-center gap-2">

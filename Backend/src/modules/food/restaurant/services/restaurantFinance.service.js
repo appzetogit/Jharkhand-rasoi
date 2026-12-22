@@ -131,6 +131,9 @@ export async function getRestaurantFinance(restaurantId, query = {}) {
         totalEarnings: currentCycleEstimatedPayout, // We still show current cycle earnings label
         totalWithdrawn: totalEffectiveWithdrawals,
         estimatedPayout: availableBalance, // This is what UI shows as "Estimated Payout" (Available Balance)
+        // Franchise own delivery: COD cash its riders handed over, and what it owes admin beyond its earnings
+        cashHeldByOutlet: balances.cashHeld,
+        dueToAdmin: balances.dueToAdmin,
         totalOrders: currentCycleOrders.length,
         payoutDate: null,
         orders: currentCycleOrders

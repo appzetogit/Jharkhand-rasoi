@@ -40,6 +40,7 @@ import { clearDeliveryOffersForOrder } from './order-dispatch.firebase.js';
 import * as deliveryService from './order-delivery.service.js';
 import { getDeliveryPartnerOrderCapacity } from '../../delivery/services/deliveryMultiOrderSettings.service.js';
 import * as paymentService from './order-payment.service.js';
+import { isFranchiseOwnDeliveryActive } from '../../restaurant/services/dedicatedDelivery.service.js';
 import {
   enqueueOrderEvent,
   haversineKm,
@@ -171,8 +172,11 @@ export async function createOrder(userId, dto) {
   if (restaurant.isAcceptingOrders === false)
     throw new ValidationError("Restaurant not accepting orders");
 
+  // Franchise with own delivery ON: its own riders deliver, so platform rider availability does not matter.
+  const isFranchiseOwnDelivery = await isFranchiseOwnDeliveryActive(dto.restaurantId);
+
   // Check if delivery partners are available online in the zone (for immediate orders)
-  if (!dto.scheduledAt) {
+  if (!dto.scheduledAt && !isFranchiseOwnDelivery) {
     const riderAvailability = await dispatchService.checkRidersAvailabilityInZone({
       restaurantId: dto.restaurantId,
       zoneId: dto.zoneId || restaurant.zoneId,
@@ -365,11 +369,14 @@ export async function createOrder(userId, dto) {
     }
   }
 
-  let riderEarning = await getRiderEarning(distanceKm, normalizedPricing.deliveryFee);
-  
+  // Franchise's own riders are paid salary by the franchise: no per-order pay or bonus from admin (tip only).
+  let riderEarning = isFranchiseOwnDelivery
+    ? 0
+    : await getRiderEarning(distanceKm, normalizedPricing.deliveryFee);
+
   // Apply delivery bonus from fee settings
   const feeSettings = await FoodFeeSettings.findOne({ isActive: true }).lean();
-  const deliveryBonusAmount = Number(feeSettings?.deliveryBonusAmount || 0);
+  const deliveryBonusAmount = isFranchiseOwnDelivery ? 0 : Number(feeSettings?.deliveryBonusAmount || 0);
   if (deliveryBonusAmount > 0) {
     riderEarning += deliveryBonusAmount;
   }
@@ -432,7 +439,11 @@ export async function createOrder(userId, dto) {
     pricing: normalizedPricing,
     payment,
     orderStatus: "created",
-    dispatch: { modeAtCreation: dispatchMode, status: "unassigned" },
+    dispatch: {
+      modeAtCreation: dispatchMode,
+      mode: isFranchiseOwnDelivery ? "franchise_own" : "platform",
+      status: "unassigned",
+    },
     statusHistory: [
       {
         at: new Date(),
@@ -449,6 +460,7 @@ export async function createOrder(userId, dto) {
     scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
     riderEarning,
     deliveryBonusAmount,
+    deliveryDistanceKm: Number.isFinite(distanceKm) ? Math.round(distanceKm * 100) / 100 : null,
     platformProfit,
   });
 
@@ -1335,10 +1347,26 @@ export async function listOrdersRestaurant(restaurantId, query) {
       .lean(),
     FoodOrder.countDocuments(filter),
   ]);
+
+  // Older orders have no stored distance: fall back to a straight-line estimate from the outlet.
+  const needsFallbackDistance = docs.some((d) => !Number.isFinite(d.deliveryDistanceKm));
+  const restCoords = needsFallbackDistance
+    ? (await FoodRestaurant.findById(restaurantId).select('location').lean())?.location?.coordinates
+    : null;
+  const distanceFor = (d) => {
+    if (Number.isFinite(d.deliveryDistanceKm)) return d.deliveryDistanceKm;
+    const drop = d.deliveryAddress?.location?.coordinates;
+    if (restCoords?.length !== 2 || drop?.length !== 2) return null;
+    const km = haversineKm(restCoords[1], restCoords[0], drop[1], drop[0]);
+    return Number.isFinite(km) ? Math.round(km * 100) / 100 : null;
+  };
+
   const paginated = buildPaginatedResult({
     docs: docs.map((d) => {
       const o = normalizeOrderForClient(d);
       if (d.pickupOtp) o.pickupOtp = d.pickupOtp;
+      o.deliveryDistanceKm = distanceFor(d);
+      o.isFranchiseDelivery = d.dispatch?.mode === 'franchise_own';
       return o;
     }),
     total,
@@ -1482,10 +1510,13 @@ export async function updateOrderStatusRestaurant(
   // Real-time: delivery request / ready notifications.
   try {
     const io = getIO();
+    // Franchise own-delivery orders are assigned by hand from the panel: never hunt platform riders.
+    const isFranchiseOwnOrder = order.dispatch?.mode === "franchise_own";
 
     // 1. When restaurant ACCEPTS the order (status becomes "preparing" or "confirmed")
     // -> Immediately hunt and notify nearby delivery partners so a rider can accept early!
     if (
+      !isFranchiseOwnOrder &&
       (String(orderStatus) === "preparing" || String(orderStatus) === "confirmed") &&
       String(from) !== "preparing" && String(from) !== "ready_for_pickup" && String(from) !== "ready"
     ) {
@@ -1524,7 +1555,7 @@ export async function updateOrderStatusRestaurant(
           );
           io.to(rooms.delivery(assignedId)).emit('order_ready', payload);
         }
-      } else {
+      } else if (!isFranchiseOwnOrder) {
         // Fresh hunt for delivery partners now that food is ready
         console.log(`[DEBUG] Order ${order._id.toString()} is prepared. Triggering FRESH delivery dispatch to nearby riders.`);
         try {
@@ -1809,10 +1840,21 @@ export async function assignDeliveryPartnerAdmin(
   }
 
   const partner = await FoodDeliveryPartner.findById(deliveryPartnerId)
-    .select("status availabilityStatus")
+    .select("status availabilityStatus restaurantId")
     .lean();
   if (!partner || partner.status !== "approved" || partner.availabilityStatus !== "online")
     throw new ValidationError("Delivery partner is not available or offline");
+
+  // Franchise-own orders carry no rider pay, so only that franchise's riders may take them;
+  // platform orders go only to platform riders.
+  const isFranchiseOwnOrder = order.dispatch?.mode === "franchise_own";
+  const isOwnRider = partner.restaurantId && String(partner.restaurantId) === String(order.restaurantId);
+  if (isFranchiseOwnOrder && !isOwnRider) {
+    throw new ValidationError("This franchise delivers with its own riders. Assign one of the franchise's delivery partners.");
+  }
+  if (!isFranchiseOwnOrder && partner.restaurantId) {
+    throw new ValidationError("This delivery partner belongs to a franchise and cannot take platform orders.");
+  }
 
   const capacity = await getDeliveryPartnerOrderCapacity(deliveryPartnerId);
   if (!capacity.canAcceptMore) {
@@ -1822,7 +1864,8 @@ export async function assignDeliveryPartnerAdmin(
   }
 
   const paymentMethod = String(order.payment?.method || order.paymentMethod || 'cash').toLowerCase();
-  if (paymentMethod === 'cash') {
+  // Cash on a franchise-own order goes to the franchise, not admin, so the admin cash limit does not apply.
+  if (paymentMethod === 'cash' && !isFranchiseOwnOrder) {
       const { getPartnerCashCapacity } = await import('./order-delivery.service.js');
       const partnerCapacity = await getPartnerCashCapacity(deliveryPartnerId);
       const orderAmount = Math.max(0, Number(order.pricing?.total || 0));

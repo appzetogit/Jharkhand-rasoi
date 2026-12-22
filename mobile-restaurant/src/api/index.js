@@ -286,6 +286,9 @@ export const restaurantAPI = {
   addDedicatedRider: (body) => restaurantClient.post("/food/restaurant/dedicated-riders", body),
   removeDedicatedRider: (partnerId) => restaurantClient.delete(`/food/restaurant/dedicated-riders/${partnerId}`),
   updateDeliveryDispatchSettings: (body) => restaurantClient.patch("/food/restaurant/delivery-dispatch-settings", body),
+  // Franchise own delivery: hand an order to / take it back from an own rider
+  assignOwnRider: (orderId, riderId) => restaurantClient.post(`/food/restaurant/orders/${orderId}/assign-rider`, { riderId }),
+  unassignOwnRider: (orderId) => restaurantClient.post(`/food/restaurant/orders/${orderId}/unassign-rider`),
 };
 
 export const notificationAPI = {

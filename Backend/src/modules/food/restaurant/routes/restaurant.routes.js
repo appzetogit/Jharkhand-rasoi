@@ -3,6 +3,8 @@ import {
     addDedicatedRiderController,
     removeDedicatedRiderController,
     updateDeliveryDispatchToggleController,
+    assignOwnRiderController,
+    unassignOwnRiderController,
 } from '../controllers/dedicatedDelivery.controller.js';
 import {
     getMyFranchiseStockController,
@@ -241,6 +243,9 @@ router.get('/orders', authMiddleware, requireRestaurant, orderController.listOrd
 router.get('/orders/:orderId', authMiddleware, requireRestaurant, orderController.getOrderByIdRestaurantController);
 router.patch('/orders/:orderId/status', authMiddleware, requireRestaurant, orderController.updateOrderStatusRestaurantController);
 router.post('/orders/:orderId/resend-notification', authMiddleware, requireRestaurant, orderController.resendDeliveryNotificationRestaurantController);
+// Franchise own delivery: hand an order to / take it back from the franchise's own rider
+router.post('/orders/:orderId/assign-rider', authMiddleware, requireRestaurant, assignOwnRiderController);
+router.post('/orders/:orderId/unassign-rider', authMiddleware, requireRestaurant, unassignOwnRiderController);
 
 // Complaints (restaurant dashboard)
 router.get('/complaints', authMiddleware, requireRestaurant, getRestaurantComplaintsController);

@@ -41,7 +41,7 @@ function transform(order) {
   const paymentGatewayFee = Number(pricing.paymentGatewayFee) || 0;
   const tcs = Number(pricing.tcs) || 0;
   const restaurantGets = Math.max(0, itemSubtotal + packagingFee - restaurantCommission - gstOnItem - gstOnCommission - paymentGatewayFee - tcs);
-  const deliveryDistance = firstNumber(order.deliveryDistance, order.customer?.distance, 0);
+  const deliveryDistance = firstNumber(order.deliveryDistanceKm, order.deliveryDistance, order.customer?.distance, 0);
   const a = order.address || {};
   const d = order.deliveryAddress || {};
   const fullAddress =
@@ -73,6 +73,7 @@ function transform(order) {
     isPriority: Boolean(order.isPriority || order.customerSubscription?.isSubscribed),
     customer: {
       name: firstText(order.userId?.name, order.customerName, order.customer?.name, order.deliveryAddress?.name, order.deliveryAddress?.fullName, order.address?.name) || "Customer",
+      phone: firstText(order.userId?.phone, order.customerPhone, order.deliveryAddress?.phone),
       orderCount: order.userId?.orderCount || 1,
       location: fullAddress,
       distance: deliveryDistance ? `${deliveryDistance} km` : "-",
@@ -80,6 +81,7 @@ function transform(order) {
     items: (order.items || []).map((i) => ({ name: i.name, quantity: i.quantity, price: i.price, image: i.image, variantName: i.variantName, isCombo: i.isCombo === true, comboItems: Array.isArray(i.comboItems) ? i.comboItems : [], veg: i.isVeg || i.foodType === "Veg" })),
     billing: { itemSubtotal, taxes, packagingFee, deliveryFee, platformFee, discount, total, paymentStatus, restaurantCommission, gstOnItem, gstOnCommission, paymentGatewayFee, tcs, restaurantGets, deliveryDistance },
     deliveryPartner: partner,
+    isFranchiseDelivery: order.dispatch?.mode === "franchise_own",
     reason: order.cancellationReason || "",
     restaurantNote: order.restaurantNote || "",
     pickupOtp: order.pickupOtp || null,
@@ -122,6 +124,11 @@ export default function OrderDetailsScreen() {
   const [showPayout, setShowPayout] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [marking, setMarking] = useState(false);
+  // Franchise own delivery: rider picker
+  const [showRiders, setShowRiders] = useState(false);
+  const [riders, setRiders] = useState([]);
+  const [ridersLoading, setRidersLoading] = useState(false);
+  const [riderBusy, setRiderBusy] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -164,6 +171,47 @@ export default function OrderDetailsScreen() {
     }
   };
 
+  const openRiderPicker = async () => {
+    setShowRiders(true);
+    setRidersLoading(true);
+    try {
+      const res = await restaurantAPI.getDedicatedRiders();
+      setRiders((res?.data?.data?.riders || []).filter((r) => r.status === "approved"));
+    } catch (e) {
+      toast.error(e?.response?.data?.message || "Could not load your delivery partners");
+    } finally {
+      setRidersLoading(false);
+    }
+  };
+  const assignRider = async (rider) => {
+    if (riderBusy) return;
+    setRiderBusy(rider._id);
+    try {
+      await restaurantAPI.assignOwnRider(order.mongoId || order.id, rider._id);
+      toast.success(`Order assigned to ${rider.name}`);
+      setShowRiders(false);
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.message || "Could not assign the rider");
+    } finally {
+      setRiderBusy(null);
+    }
+  };
+  const unassignRider = async () => {
+    if (riderBusy) return;
+    setRiderBusy("unassign");
+    try {
+      await restaurantAPI.unassignOwnRider(order.mongoId || order.id);
+      toast.success("Rider removed from the order");
+      setShowRiders(false);
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.message || "Could not remove the rider");
+    } finally {
+      setRiderBusy(null);
+    }
+  };
+
   if (loading) return <Screen bg={rt.pageBg}><PageHeader title="Order details" /><Spinner full /></Screen>;
   if (!order) {
     return (
@@ -182,6 +230,9 @@ export default function OrderDetailsScreen() {
 
   const b = order.billing;
   const isCancelled = order.statusLower.includes("cancel");
+  // A franchise can hand the order to (or take it back from) its own rider only before pickup
+  const canAssignOwnRider = order.isFranchiseDelivery && ["confirmed", "preparing", "ready", "ready_for_pickup"].includes(order.statusLower);
+  const assignedRiderId = order.deliveryPartner?._id ? String(order.deliveryPartner._id) : null;
   return (
     <Screen bg={rt.pageBg}>
       <PageHeader title="Order details" />
@@ -228,9 +279,72 @@ export default function OrderDetailsScreen() {
                 <MapPin size={12} color="#f43f5e" style={{ marginTop: 2 }} />
                 <Txt style={{ fontSize: 12, color: palette.gray600, flex: 1 }}>{order.customer.location}</Txt>
               </View>
+              {order.isFranchiseDelivery && order.customer.phone ? (
+                <Pressable onPress={() => Linking.openURL(`tel:${order.customer.phone}`)} style={[styles.callBtn, { alignSelf: "flex-start", marginTop: 8 }]}>
+                  <Phone size={14} color="#1d4ed8" />
+                  <Txt weight={700} style={{ fontSize: 12, color: "#1d4ed8" }}>{order.customer.phone}</Txt>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         </Section>
+
+        {canAssignOwnRider ? (
+          <Section
+            title="Your delivery boy"
+            right={
+              <Pressable onPress={showRiders ? () => setShowRiders(false) : openRiderPicker} style={styles.assignBtn}>
+                <Txt weight={700} style={{ fontSize: 12, color: palette.white }}>
+                  {showRiders ? "Close" : assignedRiderId ? "Change rider" : "Assign rider"}
+                </Txt>
+              </Pressable>
+            }>
+            <Txt style={{ fontSize: 12, color: palette.gray600 }}>
+              {assignedRiderId
+                ? `Assigned to ${order.deliveryPartner.name || "your rider"}.`
+                : "No rider yet. Assign one of your own delivery boys."}
+            </Txt>
+            {showRiders ? (
+              <View style={{ marginTop: 10, gap: 8 }}>
+                {ridersLoading ? (
+                  <Spinner />
+                ) : riders.length === 0 ? (
+                  <Txt style={{ fontSize: 12, color: palette.gray500 }}>No approved delivery partners. Add riders in Delivery settings first.</Txt>
+                ) : (
+                  riders.map((r) => {
+                    const isCurrent = String(r._id) === assignedRiderId;
+                    const isOnline = r.availabilityStatus === "online";
+                    return (
+                      <Pressable
+                        key={r._id}
+                        disabled={Boolean(riderBusy) || isCurrent}
+                        onPress={() => assignRider(r)}
+                        style={[styles.riderRow, isCurrent && { borderColor: "#a855f7", backgroundColor: "#faf5ff" }]}>
+                        <View style={{ flex: 1 }}>
+                          <Txt weight={700} style={{ fontSize: 13, color: palette.gray900 }}>{r.name}</Txt>
+                          <Txt style={{ fontSize: 11, color: palette.gray500 }}>{r.phone}{r.vehicleNumber ? ` • ${r.vehicleNumber}` : ""}</Txt>
+                        </View>
+                        <View style={{ alignItems: "flex-end" }}>
+                          <Txt weight={700} style={{ fontSize: 11, color: isOnline ? palette.green700 : palette.gray500 }}>{isOnline ? "Online" : "Offline"}</Txt>
+                          <Txt style={{ fontSize: 10, color: palette.gray500 }}>
+                            {isCurrent ? "Assigned" : riderBusy === r._id ? "Assigning..." : r.activeOrders > 0 ? `${r.activeOrders} active` : "Free"}
+                          </Txt>
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                )}
+                {assignedRiderId ? (
+                  <Pressable onPress={unassignRider} disabled={Boolean(riderBusy)} style={styles.removeBtn}>
+                    <Txt weight={700} style={{ fontSize: 12, color: palette.red600 }}>
+                      {riderBusy === "unassign" ? "Removing..." : `Remove ${order.deliveryPartner.name || "rider"} from this order`}
+                    </Txt>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+          </Section>
+        ) : null}
 
         {order.deliveryPartner ? (
           <Section title="Delivery boy details">
@@ -326,4 +440,7 @@ const styles = StyleSheet.create({
   vegDot: { width: 6, height: 6, borderRadius: 3 },
   payTag: { fontSize: 11, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: "hidden" },
   primaryBtn: { height: 46, paddingHorizontal: 20, borderRadius: 12, backgroundColor: rt.primary, alignItems: "center", justifyContent: "center" },
+  assignBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: "#7e22ce" },
+  riderRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: palette.gray100, backgroundColor: palette.white },
+  removeBtn: { marginTop: 4, paddingVertical: 10, borderRadius: 10, alignItems: "center", borderWidth: 1, borderColor: "#fecaca", backgroundColor: palette.red50 },
 });

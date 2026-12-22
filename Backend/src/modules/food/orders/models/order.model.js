@@ -141,6 +141,12 @@ const paymentSchema = new mongoose.Schema(
 const dispatchSchema = new mongoose.Schema(
     {
         modeAtCreation: { type: String, enum: ['auto'], default: 'auto' },
+        /**
+         * Who delivers this order, fixed when the order is placed.
+         * platform      = zone riders get offers, paid by admin.
+         * franchise_own = the franchise assigns its own riders by hand; admin pays them nothing (tip only).
+         */
+        mode: { type: String, enum: ['platform', 'franchise_own'], default: 'platform' },
         status: {
             type: String,
             enum: ['unassigned', 'assigned', 'accepted', 'rejected', 'cancelled'],
@@ -361,6 +367,8 @@ const orderSchema = new mongoose.Schema(
         scheduledAt: { type: Date, default: null },
         riderEarning: { type: Number, default: 0, min: 0 },
         deliveryBonusAmount: { type: Number, default: 0, min: 0 },
+        /** Restaurant -> customer distance in km, captured when the order is placed. */
+        deliveryDistanceKm: { type: Number, default: null },
         platformProfit: { type: Number, default: 0, min: 0 },
         /** Plain 4-digit OTP for pickup at restaurant. */
         pickupOtp: { type: String, default: '', select: false },

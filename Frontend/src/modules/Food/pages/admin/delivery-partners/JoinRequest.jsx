@@ -448,12 +448,19 @@ export default function JoinRequest() {
                                 </span>
                               )}
                             </div>
-                            <span 
-                              className="text-sm font-medium text-slate-900 cursor-pointer hover:text-blue-600 transition-colors"
-                              onClick={() => handleView(request)}
-                            >
-                              {request.name}
-                            </span>
+                            <div className="flex flex-col">
+                              <span
+                                className="text-sm font-medium text-slate-900 cursor-pointer hover:text-blue-600 transition-colors"
+                                onClick={() => handleView(request)}
+                              >
+                                {request.name}
+                              </span>
+                              {request.franchiseName && (
+                                <span className="mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 text-purple-800 w-fit">
+                                  Franchise rider · {request.franchiseName}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="px-6 py-4">

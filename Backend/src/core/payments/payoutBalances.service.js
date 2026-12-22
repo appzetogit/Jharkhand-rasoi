@@ -13,6 +13,7 @@ import { addMoney, subMoney, round2 } from '../../utils/money.js';
  *
  * There is deliberately no stored balance for restaurants or riders (nothing that can drift):
  *   restaurant available = delivered captured earnings   - withdrawals not rejected
+ *                          - COD cash a franchise's own riders handed to the franchise
  *   rider      pocket    = delivered earnings + bonuses  - approved withdrawals
  *   rider      cash held = cash orders delivered         - cash deposited
  * Every screen and every payout check calls these functions, so they can never disagree.
@@ -38,7 +39,22 @@ export async function getRestaurantBalances(restaurantId) {
             },
             { $lookup: { from: FoodOrder.collection.name, localField: 'orderId', foreignField: '_id', as: 'order' } },
             { $match: { 'order.orderStatus': 'delivered' } },
-            { $group: { _id: null, total: { $sum: { $ifNull: ['$amounts.restaurantShare', 0] } } } }
+            {
+                $group: {
+                    _id: null,
+                    total: { $sum: { $ifNull: ['$amounts.restaurantShare', 0] } },
+                    // COD a franchise's own rider collected: the franchise already holds this cash
+                    cashHeld: {
+                        $sum: {
+                            $cond: [
+                                { $eq: ['$settlement.cashCollectedByRestaurant', true] },
+                                { $ifNull: ['$amounts.totalCustomerPaid', 0] },
+                                0
+                            ]
+                        }
+                    }
+                }
+            }
         ]),
         // Pending and approved both reduce what can be withdrawn; rejected does not
         FoodRestaurantWithdrawal.aggregate([
@@ -59,14 +75,20 @@ export async function getRestaurantBalances(restaurantId) {
     ]);
 
     const earned = round2(pick(earnedRows));
+    const cashHeld = round2(pick(earnedRows, 'cashHeld'));
     const withdrawn = round2(pick(withdrawalRows));
     const adjustments = round2(pick(adjustmentRows));
+    // Negative when the franchise holds more COD cash than it has earned: it owes admin the difference.
+    // Admin records the franchise's cash payment as a credit adjustment to clear it.
+    const net = addMoney(subMoney(subMoney(earned, cashHeld), withdrawn), adjustments);
     return {
         earned,
+        cashHeld,
         withdrawn,
         pendingWithdrawals: round2(pick(withdrawalRows, 'pending')),
         adjustments,
-        available: Math.max(0, addMoney(subMoney(earned, withdrawn), adjustments))
+        available: Math.max(0, net),
+        dueToAdmin: Math.max(0, round2(-net))
     };
 }
 
@@ -94,7 +116,8 @@ export async function getRiderBalances(partnerId) {
             }
         ]),
         FoodOrder.aggregate([
-            { $match: { 'dispatch.deliveryPartnerId': pid, orderStatus: 'delivered', 'payment.method': 'cash' } },
+            // cash on franchise-own orders goes to the franchise, the rider owes admin nothing for it
+            { $match: { 'dispatch.deliveryPartnerId': pid, orderStatus: 'delivered', 'payment.method': 'cash', 'dispatch.mode': { $ne: 'franchise_own' } } },
             { $group: { _id: null, total: { $sum: { $ifNull: ['$pricing.total', 0] } } } }
         ]),
         FoodDeliveryCashDeposit.aggregate([

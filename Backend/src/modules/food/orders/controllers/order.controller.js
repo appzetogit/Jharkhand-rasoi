@@ -2,6 +2,7 @@ import { sendResponse } from '../../../../utils/response.js';
 import * as orderService from '../services/order.service.js';
 import * as foodOrderPaymentService from '../services/foodOrderPayment.service.js';
 import { checkRidersAvailabilityInZone } from '../services/order-dispatch.service.js';
+import { isFranchiseOwnDeliveryActive } from '../../restaurant/services/dedicatedDelivery.service.js';
 import { FoodOrder } from '../models/order.model.js';
 import { FoodUser } from '../../../../core/users/user.model.js';
 import {
@@ -18,6 +19,10 @@ import {
 export async function checkRiderAvailabilityController(req, res, next) {
     try {
         const { restaurantId, zoneId } = req.query;
+        // A franchise delivering with its own riders does not need platform riders online
+        if (restaurantId && await isFranchiseOwnDeliveryActive(restaurantId)) {
+            return sendResponse(res, 200, 'Rider availability checked', { available: true, count: 0, reason: 'franchise_own_delivery' });
+        }
         const result = await checkRidersAvailabilityInZone({ restaurantId, zoneId });
         return sendResponse(res, 200, 'Rider availability checked', result);
     } catch (err) {

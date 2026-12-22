@@ -306,7 +306,7 @@ export default function HomeScreen() {
     const u = n.orderStatusUpdate;
     if (!u) return;
     if (String(u.status || "").toLowerCase().includes("cancel")) {
-      toast.error("Order cancelled");
+      toast.error(u.reason === "unassigned_by_restaurant" ? "Order removed by your outlet" : "Order cancelled");
       const id = getOrderMongoId(u) || getOrderAcceptId(u);
       if (!id || isSameOrder(activeOrder, u)) resetTrip();
       else A.removeAcceptedOrder(id);
