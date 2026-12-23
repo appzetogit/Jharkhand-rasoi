@@ -907,9 +907,8 @@ export default function RestaurantsList() {
         openingTime: normalizedOpeningTime,
         closingTime: normalizedClosingTime,
         isActive: detailsForm.isActive,
-      }
-      if (detailsForm.isFranchise) {
-        payload.franchiseOwnDelivery = detailsForm.franchiseOwnDelivery === true
+        restaurantType: detailsForm.isFranchise ? "franchise" : "independent",
+        franchiseOwnDelivery: detailsForm.isFranchise && detailsForm.franchiseOwnDelivery === true,
       }
 
       if (profileImage) {
@@ -938,6 +937,7 @@ export default function RestaurantsList() {
                 isActive: updatedRestaurant.isActive !== false,
                 approvalStatus: normalizeApprovalStatus(updatedRestaurant),
                 logo: getPrimaryRestaurantImage(updatedRestaurant, item.logo),
+                restaurantType: updatedRestaurant.restaurantType || "independent",
                 originalData: {
                   ...(item.originalData || {}),
                   ...updatedRestaurant,
@@ -1896,6 +1896,33 @@ export default function RestaurantsList() {
                           }`}
                         >
                           No
+                        </button>
+                      </div>
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-xs text-slate-500 mb-1">Outlet Type</label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDetailsForm((prev) => ({ ...prev, isFranchise: false }))}
+                          className={`px-3 py-1.5 text-xs rounded-full border ${
+                            !detailsForm.isFranchise
+                              ? "bg-blue-600 text-white border-blue-600"
+                              : "bg-white text-slate-700 border-slate-300"
+                          }`}
+                        >
+                          Independent Restaurant
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDetailsForm((prev) => ({ ...prev, isFranchise: true }))}
+                          className={`px-3 py-1.5 text-xs rounded-full border ${
+                            detailsForm.isFranchise
+                              ? "bg-purple-700 text-white border-purple-700"
+                              : "bg-white text-slate-700 border-slate-300"
+                          }`}
+                        >
+                          🏢 Franchise Outlet
                         </button>
                       </div>
                     </div>
