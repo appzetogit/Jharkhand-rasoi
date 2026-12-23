@@ -802,6 +802,8 @@ export default function RestaurantsList() {
         closingTime: "",
         outletTimings: getDefaultDays(),
         isActive: true,
+        isFranchise: false,
+        franchiseOwnDelivery: false,
       }
     }
 
@@ -836,6 +838,8 @@ export default function RestaurantsList() {
       closingTime: closingTimeValue,
       outletTimings: getDefaultDays(),
       isActive: restaurant.isActive !== false,
+      isFranchise: restaurant.restaurantType === "franchise",
+      franchiseOwnDelivery: restaurant.deliverySettings?.franchiseOwnDelivery === true,
     }
   }
 
@@ -903,6 +907,9 @@ export default function RestaurantsList() {
         openingTime: normalizedOpeningTime,
         closingTime: normalizedClosingTime,
         isActive: detailsForm.isActive,
+      }
+      if (detailsForm.isFranchise) {
+        payload.franchiseOwnDelivery = detailsForm.franchiseOwnDelivery === true
       }
 
       if (profileImage) {
@@ -1892,6 +1899,41 @@ export default function RestaurantsList() {
                         </button>
                       </div>
                     </div>
+                    {detailsForm.isFranchise && (
+                      <div className="md:col-span-2">
+                        <label className="block text-xs text-slate-500 mb-1">Franchise Delivery (who delivers new orders)</label>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setDetailsForm((prev) => ({ ...prev, franchiseOwnDelivery: false }))}
+                            className={`px-3 py-1.5 text-xs rounded-full border ${
+                              detailsForm.franchiseOwnDelivery !== true
+                                ? "bg-blue-600 text-white border-blue-600"
+                                : "bg-white text-slate-700 border-slate-300"
+                            }`}
+                          >
+                            Platform delivery
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDetailsForm((prev) => ({ ...prev, franchiseOwnDelivery: true }))}
+                            className={`px-3 py-1.5 text-xs rounded-full border ${
+                              detailsForm.franchiseOwnDelivery === true
+                                ? "bg-purple-700 text-white border-purple-700"
+                                : "bg-white text-slate-700 border-slate-300"
+                            }`}
+                          >
+                            Own delivery boys
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          {detailsForm.franchiseOwnDelivery === true
+                            ? "The franchise assigns its own approved riders. Delivery fee stays with admin; COD cash goes to the franchise. Falls back to platform riders if it has no approved rider."
+                            : "Platform delivery partners deliver this outlet's orders, like any restaurant."}{" "}
+                          Applies to new orders only.
+                        </p>
+                      </div>
+                    )}
                     <div>
                       <label className="block text-xs text-slate-500 mb-1">Restaurant Email</label>
                       <input type="email" value={detailsForm.email} onChange={(e) => setDetailsForm((prev) => ({ ...prev, email: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />

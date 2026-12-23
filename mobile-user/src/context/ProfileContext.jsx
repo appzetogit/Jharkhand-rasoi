@@ -1,5 +1,5 @@
 /** Port of web context/ProfileContext.jsx */
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { authAPI, userAPI } from "../api";
 import { getJSON, localStore } from "../utils/storage";
 import { hasUserSession, setStoredUser } from "../auth/session";
@@ -44,6 +44,7 @@ export function ProfileProvider({ children }) {
   });
   const [vegModeOption, setVegModeOption] = useState(() => localStore.getItem("userVegModeOption") ?? "all");
   const [authTick, setAuthTick] = useState(0);
+  const fetchProfileRef = useRef(null);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const isAuthenticated = useMemo(() => hasUserSession(), [userProfile, authTick]);
@@ -110,6 +111,7 @@ export function ProfileProvider({ children }) {
         setLoading(false);
       }
     };
+    fetchProfileRef.current = fetchUserProfile;
     fetchUserProfile();
     return addAppListener("userAuthChanged", () => {
       setAuthTick((t) => t + 1);
@@ -243,6 +245,8 @@ export function ProfileProvider({ children }) {
   const getDishFavorites = useCallback(() => dishFavorites, [dishFavorites]);
 
   const updateUserProfile = useCallback((updatedProfile) => setUserProfile((prev) => ({ ...prev, ...updatedProfile })), []);
+  /** Re-fetch profile + addresses from the server (pull-to-refresh). */
+  const refreshProfile = useCallback(() => fetchProfileRef.current?.(), []);
 
   const value = useMemo(
     () => ({
@@ -278,12 +282,14 @@ export function ProfileProvider({ children }) {
       isDishFavorite,
       getDishFavorites,
       isAuthenticated,
+      refreshProfile,
     }),
     [
       userProfile, loading, updateUserProfile, addresses, paymentMethods, favorites, dishFavorites, vegMode, vegModeOption,
       addAddress, updateAddress, deleteAddress, setDefaultAddress, getDefaultAddress, getAddressById, addPaymentMethod,
       updatePaymentMethod, deletePaymentMethod, setDefaultPaymentMethod, getDefaultPaymentMethod, getPaymentMethodById,
       addFavorite, removeFavorite, isFavorite, getFavorites, addDishFavorite, removeDishFavorite, isDishFavorite, getDishFavorites, isAuthenticated,
+      refreshProfile,
     ],
   );
 
@@ -300,7 +306,7 @@ export function useProfile() {
       getAddressById: () => null, addPaymentMethod: noop, updatePaymentMethod: noop, deletePaymentMethod: noop,
       setDefaultPaymentMethod: noop, getDefaultPaymentMethod: () => null, getPaymentMethodById: () => null,
       addFavorite: noop, removeFavorite: noop, isFavorite: () => false, getFavorites: () => [], dishFavorites: [],
-      addDishFavorite: noop, removeDishFavorite: noop, isDishFavorite: () => false, getDishFavorites: () => [],
+      addDishFavorite: noop, removeDishFavorite: noop, isDishFavorite: () => false, getDishFavorites: () => [], refreshProfile: async () => {},
       vegMode: false, setVegMode: noop, vegModeOption: "all", setVegModeOption: noop, isAuthenticated: false,
     };
   }

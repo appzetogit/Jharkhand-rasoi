@@ -11,6 +11,7 @@ import AppImage from "../../src/components/ui/AppImage";
 import BottomSheet from "../../src/components/ui/BottomSheet";
 import RestaurantImageCarousel, { RestaurantCarouselStateProvider, RestaurantOfferBanner } from "../../src/components/home/RestaurantImageCarousel";
 import { restaurantAPI, getPublicCategories, getPublicFoods } from "../../src/api";
+import { usePullRefreshTick } from "../../src/hooks/usePullRefresh";
 import { useProfile } from "../../src/context/ProfileContext";
 import { useAppLocation } from "../../src/context/LocationProvider";
 import { getMenuFromResponse } from "../../src/utils/menuItems";
@@ -108,6 +109,7 @@ export default function CategoryScreen() {
   const [loadingCategories, setLoadingCategories] = useState(true);
   const [restaurantsData, setRestaurantsData] = useState([]);
   const [loadingRestaurants, setLoadingRestaurants] = useState(true);
+  const { refreshTick, refreshControl } = usePullRefreshTick(loadingRestaurants || loadingCategories);
   const [isEnrichingMenus, setIsEnrichingMenus] = useState(false);
   const [approvedFoodsData, setApprovedFoodsData] = useState([]);
   const [categoryKeywords, setCategoryKeywords] = useState({});
@@ -149,7 +151,7 @@ export default function CategoryScreen() {
       c = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoneId]);
+  }, [zoneId, refreshTick]);
 
   const getCategoryKeywords = (id) => {
     if (id === "all") return ["all"];
@@ -324,7 +326,7 @@ export default function CategoryScreen() {
     return () => {
       c = true;
     };
-  }, [zoneId]);
+  }, [zoneId, refreshTick]);
 
   // restaurants + menu enrichment (batches of 4, same as web)
   useEffect(() => {
@@ -428,7 +430,7 @@ export default function CategoryScreen() {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoneId, isOutOfService]);
+  }, [zoneId, isOutOfService, refreshTick]);
 
   useEffect(() => {
     const slug = category.toLowerCase();
@@ -616,6 +618,7 @@ export default function CategoryScreen() {
 
         <ScrollView
           contentContainerStyle={{ padding: 16, paddingBottom: 32 + insets.bottom }}
+          refreshControl={refreshControl}
           scrollEventThrottle={200}
           onScroll={(e) => {
             const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;

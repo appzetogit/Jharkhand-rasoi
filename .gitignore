@@ -9,3 +9,6 @@ backups/
 *firebase-adminsdk*.json
 config.bat
 node_modules
+
+# OTA push settings (upload token)
+.ota.env

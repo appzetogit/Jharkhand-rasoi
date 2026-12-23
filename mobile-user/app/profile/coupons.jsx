@@ -1,5 +1,5 @@
 /** Port of pages/user/profile/Coupons.jsx */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
@@ -11,6 +11,7 @@ import RequireAuth from "../../src/components/RequireAuth";
 import { LinearGradient } from "../../src/components/ui/LinearGradient";
 import { restaurantAPI } from "../../src/api";
 import { toast } from "../../src/utils/toast";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { palette } from "../../src/theme";
 
 function Coin({ style }) {
@@ -22,24 +23,28 @@ function CouponsScreen() {
   const [loading, setLoading] = useState(true);
   const [offers, setOffers] = useState([]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        const r = await restaurantAPI.getPublicOffers();
-        const list = r?.data?.data?.allOffers || r?.data?.allOffers || [];
-        if (!cancelled) setOffers(Array.isArray(list) ? list.filter((o) => o?.showInCart !== false) : []);
-      } catch {
-        if (!cancelled) setOffers([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const mountedRef = useRef(true);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    try {
+      if (!silent) setLoading(true);
+      const r = await restaurantAPI.getPublicOffers();
+      const list = r?.data?.data?.allOffers || r?.data?.allOffers || [];
+      if (mountedRef.current) setOffers(Array.isArray(list) ? list.filter((o) => o?.showInCart !== false) : []);
+    } catch {
+      if (mountedRef.current) setOffers([]);
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    load();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [load]);
+  const { refreshControl } = usePullRefresh(() => load({ silent: true }));
 
   const sorted = useMemo(() => [...offers].sort((a, b) => String(a?.couponCode || "").localeCompare(String(b?.couponCode || ""))), [offers]);
   const handleCopy = async (code) => {
@@ -55,7 +60,7 @@ function CouponsScreen() {
 
   return (
     <Screen bg="#f5f5f5">
-      <ScrollView contentContainerStyle={{ padding: 16, flexGrow: 1 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, flexGrow: 1 }} refreshControl={refreshControl}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 32 }}>
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/profile"))} style={{ width: 32, height: 32, justifyContent: "center" }}><ArrowLeft size={20} color={palette.black} /></Pressable>
           <Txt weight={700} style={{ fontSize: 20, color: palette.black }}>Your coupons</Txt>

@@ -1,5 +1,5 @@
 /** Past order details — port of pages/user/orders/UserOrderDetails.jsx */
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +16,7 @@ import { useCart } from "../../../src/context/CartContext";
 import { loadBusinessSettings } from "../../../src/utils/businessSettings";
 import { generateAndShareInvoice } from "../../../src/utils/invoicePdf";
 import { toast } from "../../../src/utils/toast";
+import { usePullRefresh } from "../../../src/hooks/usePullRefresh";
 import { palette } from "../../../src/theme";
 
 const isCancelled = (s) => s === "cancelled" || s === "cancelled_by_restaurant" || s === "restaurant_cancelled" || String(s || "").includes("cancel");
@@ -31,10 +32,10 @@ function OrderDetailsScreen() {
   const goOrders = () => router.replace("/orders");
   const goBack = () => (router.canGoBack() ? router.back() : goOrders());
 
-  useEffect(() => {
-    (async () => {
+  // silent = pull-to-refresh: keep the current order on screen and don't navigate away on failure
+  const load = useCallback(async ({ silent = false } = {}) => {
       try {
-        setLoading(true);
+        if (!silent) setLoading(true);
         const r = await orderAPI.getOrderDetails(String(orderId));
         let data = null;
         if (r?.data?.success && r.data.data?.order) data = r.data.data.order;
@@ -42,7 +43,7 @@ function OrderDetailsScreen() {
         else if (r?.data?.order && typeof r.data.order === "object") data = r.data.order;
         else {
           toast.error("Order not found");
-          goOrders();
+          if (!silent) goOrders();
           return;
         }
         setOrder(data);
@@ -55,13 +56,17 @@ function OrderDetailsScreen() {
         }
       } catch (e) {
         toast.error(e?.response?.data?.message || "Failed to load order details");
-        goOrders();
+        if (!silent) goOrders();
       } finally {
         setLoading(false);
       }
-    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+  const { refreshControl } = usePullRefresh(() => load({ silent: true }));
 
   if (loading) {
     return (
@@ -175,7 +180,7 @@ function OrderDetailsScreen() {
         <Pressable onPress={goBack} style={{ padding: 4 }}><ArrowLeft size={24} color={palette.gray700} /></Pressable>
         <Txt weight={600} style={{ fontSize: 18, color: palette.gray800 }}>Order Details</Txt>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 110 + insets.bottom }}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 110 + insets.bottom }} refreshControl={refreshControl}>
         <View style={[styles.card, { flexDirection: "row", alignItems: "flex-start", gap: 12 }]}>
           <View style={{ backgroundColor: palette.gray100, padding: 8, borderRadius: 8 }}><ShoppingBag size={24} color={palette.gray600} /></View>
           <View style={{ flex: 1 }}>

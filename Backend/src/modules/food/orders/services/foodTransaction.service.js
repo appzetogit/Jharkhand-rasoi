@@ -1,5 +1,6 @@
 import { FoodTransaction } from '../models/foodTransaction.model.js';
 import { FoodRestaurantCommission } from '../../admin/models/restaurantCommission.model.js';
+import { FoodFranchiseDeliveryCommission } from '../../admin/models/franchiseDeliveryCommission.model.js';
 import { FoodFeeSettings } from '../../admin/models/feeSettings.model.js';
 import mongoose from 'mongoose';
 import { round2 } from '../../../../utils/money.js';
@@ -49,6 +50,25 @@ export function computeRestaurantCommissionAmount(baseAmount, rule) {
     commissionAmount = Math.max(0, Math.min(commissionAmount, safeBase));
 
     return { commissionAmount, commissionType, commissionValue, baseAmount: safeBase };
+}
+
+/**
+ * Admin's cut of the delivery fee on a franchise own-delivery order: the franchise's own rule
+ * if admin set one, else the global default. Clamped to the fee, so a free delivery costs nothing.
+ */
+export async function getFranchiseDeliveryCommission(restaurantId, deliveryFee) {
+    const fee = Math.max(0, Number(deliveryFee) || 0);
+    if (fee <= 0 || !restaurantId) return 0;
+
+    const own = await FoodFranchiseDeliveryCommission.findOne({ restaurantId }).select('commission').lean();
+    let commission = own?.commission;
+    if (!commission) {
+        const settings = await FoodFeeSettings.findOne({ isActive: true }).sort({ createdAt: -1 })
+            .select('globalFranchiseDeliveryCommission').lean();
+        commission = settings?.globalFranchiseDeliveryCommission;
+    }
+    if (!commission) return 0;
+    return computeRestaurantCommissionAmount(fee, { defaultCommission: commission }).commissionAmount || 0;
 }
 
 export async function getRestaurantCommissionSnapshot(orderDoc) {
@@ -145,9 +165,19 @@ export async function createInitialTransaction(order, { session = null } = {}) {
     const paymentGatewayFee = commissionSnapshot.paymentGatewayFee || 0;
     const tcs = commissionSnapshot.tcs || 0;
 
+    // Franchise own-delivery: the franchise pays its riders, so it keeps the delivery fee minus admin's cut.
+    // Decided at order creation (pricing.deliveryFeeTo); older orders have no flag and stay with the platform.
+    const deliveryFee = Number(order.pricing?.deliveryFee || 0) || 0;
+    const feeToFranchise = order.pricing?.deliveryFeeTo === 'franchise';
+    const deliveryFeeCommission = feeToFranchise
+        ? Math.min(deliveryFee, Math.max(0, Number(order.pricing?.franchiseDeliveryCommission || 0) || 0))
+        : 0;
+    const franchiseDeliveryShare = feeToFranchise ? round2(deliveryFee - deliveryFeeCommission) : 0;
+    const platformDeliveryFee = feeToFranchise ? deliveryFeeCommission : deliveryFee;
+
     const restaurantNet = (order.pricing?.subtotal || 0) + (order.pricing?.packagingFee || 0) - restaurantCommission - gstOnItem - gstOnCommission - paymentGatewayFee - tcs;
 
-    const calculatedPlatformNetProfit = (order.pricing?.platformFee || 0) + (order.pricing?.deliveryFee || 0) + restaurantCommission + gstOnItem + paymentGatewayFee + tcs - riderShare;
+    const calculatedPlatformNetProfit = (order.pricing?.platformFee || 0) + platformDeliveryFee + restaurantCommission + gstOnItem + paymentGatewayFee + tcs - riderShare;
     const platformNetProfit = order.platformProfit !== undefined
         ? order.platformProfit
         : Math.max(0, calculatedPlatformNetProfit);
@@ -192,7 +222,9 @@ export async function createInitialTransaction(order, { session = null } = {}) {
         },
         amounts: {
             totalCustomerPaid,
-            restaurantShare: Math.max(0, restaurantNet),
+            restaurantShare: round2(Math.max(0, restaurantNet) + franchiseDeliveryShare),
+            franchiseDeliveryShare,
+            deliveryFeeCommission,
             restaurantCommission,
             gstOnItem,
             gstOnCommission,

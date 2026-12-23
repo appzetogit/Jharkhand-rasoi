@@ -21,6 +21,7 @@ import { useAppLocation } from "../src/context/LocationProvider";
 import { orderAPI, restaurantAPI, adminAPI, userAPI, publicAPI } from "../src/api";
 import { initRazorpayPayment } from "../src/utils/razorpay";
 import { toast } from "../src/utils/toast";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { getCompanyNameAsync } from "../src/utils/businessSettings";
 import { calculateDistance } from "../src/utils/common";
 import { useCompanyName } from "../src/hooks/useCompanyName";
@@ -145,6 +146,8 @@ function CartScreen() {
   const [availableCoupons, setAvailableCoupons] = useState([]);
   const [loadingCoupons, setLoadingCoupons] = useState(false);
   const [userOrderCount, setUserOrderCount] = useState(0);
+  // Bumped by pull-to-refresh to re-run the business-settings, coupons and pricing effects
+  const [refreshTick, setRefreshTick] = useState(0);
   const [feeSettings, setFeeSettings] = useState({ deliveryFee: 0, deliveryFeeRanges: [], freeDeliveryUpTo: 0, freeDeliveryThreshold: 149, platformFee: 0, packagingFee: 0, gstRate: 0 });
 
   useEffect(() => {
@@ -158,7 +161,7 @@ function CartScreen() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [refreshTick]);
 
   useEffect(() => {
     if (!showOrderSuccess) return;
@@ -437,7 +440,7 @@ function CartScreen() {
     return () => {
       cancelled = true;
     };
-  }, [cart, restaurantId]);
+  }, [cart, restaurantId, refreshTick]);
 
   // backend pricing
   useEffect(() => {
@@ -483,7 +486,7 @@ function CartScreen() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, defaultAddress, appliedCoupon, couponCode, restaurantId, selectedPaymentMethod, deliveryTip]);
+  }, [cart, defaultAddress, appliedCoupon, couponCode, restaurantId, selectedPaymentMethod, deliveryTip, refreshTick]);
 
   const refreshWallet = () =>
     userAPI
@@ -501,6 +504,7 @@ function CartScreen() {
       .catch(() => setUserOrderCount(0));
   }, []);
 
+  const fetchFeesRef = useRef(null);
   useEffect(() => {
     const fetchFees = () =>
       adminAPI
@@ -523,10 +527,15 @@ function CartScreen() {
           }
         })
         .catch(() => {});
+    fetchFeesRef.current = fetchFees;
     fetchFees();
     const id = setInterval(fetchFees, 30000);
     return () => clearInterval(id);
   }, []);
+  const { refreshControl } = usePullRefresh(() => {
+    setRefreshTick((t) => t + 1);
+    return Promise.allSettled([refreshWallet(), fetchFeesRef.current?.()]);
+  });
 
   const isCodSelected = selectedPaymentMethod === "cash";
   const getItemEffectivePrice = (item) => {
@@ -988,7 +997,7 @@ function CartScreen() {
       </View>
 
       <KeyboardAvoidingView behavior="height" style={{ flex: 1 }}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 190 + insets.bottom }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 190 + insets.bottom }} refreshControl={refreshControl}>
           {savings > 0 ? (
             <View style={{ backgroundColor: palette.blue100, paddingHorizontal: 16, paddingVertical: 8 }}>
               <Txt weight={500} style={{ fontSize: 14, color: "#1e40af" }}>Saved {R}{savings} on this order</Txt>

@@ -11,6 +11,7 @@ import { userAPI, publicAPI } from "../src/api";
 import { initRazorpayPayment } from "../src/utils/razorpay";
 import { useCompanyName } from "../src/hooks/useCompanyName";
 import { toast } from "../src/utils/toast";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { palette } from "../src/theme";
 
 const THEMES = [
@@ -69,9 +70,9 @@ export default function SubscriptionScreen() {
   const [openFaq, setOpenFaq] = useState(null);
   const [celebrate, setCelebrate] = useState(false);
 
-  const loadData = async () => {
+  const loadData = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [p, s, w, b] = await Promise.allSettled([userAPI.getPublicSubscriptionPlans(), userAPI.getMySubscription(), userAPI.getWallet(), publicAPI.getBusinessSettings()]);
       if (b.status === "fulfilled" && b.value?.data?.data) setOnlinePaymentEnabled(b.value.data.data.onlinePaymentEnabled !== false);
       if (p.status === "fulfilled") {
@@ -87,6 +88,7 @@ export default function SubscriptionScreen() {
   useEffect(() => {
     loadData();
   }, []);
+  const { refreshControl } = usePullRefresh(() => loadData({ silent: true }));
   const burst = () => {
     setCelebrate(true);
     setTimeout(() => setCelebrate(false), 3000);
@@ -183,7 +185,7 @@ export default function SubscriptionScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 16, paddingVertical: 24, gap: 24, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingVertical: 24, gap: 24, paddingBottom: 40 }} refreshControl={refreshControl}>
         <View style={styles.hero}>
           <View style={styles.heroPill}>
             <Crown size={14} color={palette.black} fill={palette.black} />

@@ -138,6 +138,11 @@ const publicCategoriesCache = createInFlightCache({ ttlMs: 300000 });
 const publicFoodsCache = createInFlightCache({ ttlMs: 300000 });
 const publicGenericGetCache = createInFlightCache({ ttlMs: 300000 });
 
+/** Drop all cached public GETs so the next calls hit the server (used by pull-to-refresh). */
+export const clearPublicCaches = () => {
+  [publicRestaurantsCache, publicRestaurantMenuCache, publicRestaurantOutletTimingsCache, publicCategoriesCache, publicFoodsCache, publicGenericGetCache].forEach((c) => c.clear());
+};
+
 export const publicGetOnce = (url, config = {}) => {
   const safeUrl = typeof url === "string" ? url.trim() : "";
   const { noCache, params, ...axiosConfig } = config || {};

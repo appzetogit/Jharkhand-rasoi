@@ -14,6 +14,7 @@ import RequireAuth from "../../src/components/RequireAuth";
 import { orderAPI } from "../../src/api";
 import { useCart } from "../../src/context/CartContext";
 import { toast } from "../../src/utils/toast";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { getCompanyNameAsync } from "../../src/utils/businessSettings";
 import { isModuleAuthenticated } from "../../src/auth/session";
 import { getJSON, localStore } from "../../src/utils/storage";
@@ -207,11 +208,11 @@ function OrdersInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders, shownRatingForOrders, ratingModal.open]);
 
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async ({ silent = false } = {}) => {
     if (fetchingRef.current) return;
     fetchingRef.current = true;
     try {
-      setLoading((l) => (orders.length === 0 ? true : l));
+      if (!silent) setLoading((l) => (orders.length === 0 ? true : l));
       const FETCH_LIMIT = 100;
       const first = await orderAPI.getOrders({ limit: FETCH_LIMIT, page: 1 });
       const { list: firstPage, pages } = extractList(first);
@@ -251,6 +252,7 @@ function OrdersInner() {
       sub.remove();
     };
   }, [isAuthenticated, fetchOrders]);
+  const { refreshControl } = usePullRefresh(() => (isAuthenticated ? fetchOrders({ silent: true }) : undefined));
 
   const filteredOrders = useMemo(
     () =>
@@ -655,6 +657,7 @@ function OrdersInner() {
           </View>
         }
         showsVerticalScrollIndicator={false}
+        refreshControl={refreshControl}
       />
 
       <BottomSheet visible={ratingModal.open && !!ratingModal.order} onClose={handleCloseRating} position="center" contentStyle={{ borderRadius: 24 }}>

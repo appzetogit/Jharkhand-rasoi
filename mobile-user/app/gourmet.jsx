@@ -1,7 +1,8 @@
 /** Port of pages/user/Gourmet.jsx. Web computes distance from an undefined `location` (always falls back); native uses the user's location as intended. */
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, Star, Clock, Bookmark, BadgePercent, Utensils } from "lucide-react-native";
 import Txt from "../src/components/ui/Txt";
 import Screen from "../src/components/ui/Screen";
@@ -11,6 +12,7 @@ import Button from "../src/components/ui/Button";
 import { LinearGradient } from "../src/components/ui/LinearGradient";
 import { api } from "../src/api";
 import { useAppLocation } from "../src/context/LocationProvider";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { getMediaUrl } from "../src/utils/media";
 import { localImages } from "../src/constants/images";
 import { toast } from "../src/utils/toast";
@@ -33,10 +35,9 @@ export default function GourmetScreen() {
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    (async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
       try {
-        setLoading(true);
+        if (!silent) setLoading(true);
         setError(null);
         const r = await api.get("/food/hero-banners/gourmet/public", { params: zoneId ? { zoneId } : {} });
         const d = r?.data?.data;
@@ -49,8 +50,13 @@ export default function GourmetScreen() {
       } finally {
         setLoading(false);
       }
-    })();
-  }, [zoneId, reloadKey]);
+  }, [zoneId]);
+
+  useEffect(() => {
+    load();
+  }, [load, reloadKey]);
+  const insets = useSafeAreaInsets();
+  const { refreshControl } = usePullRefresh(() => load({ silent: true }), { progressViewOffset: insets.top });
 
   const toggleFav = (id) =>
     setFavorites((p) => {
@@ -62,7 +68,7 @@ export default function GourmetScreen() {
 
   return (
     <Screen bg={palette.white} edges={[]} padTop={false}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} refreshControl={refreshControl}>
         <View style={{ height: 260, overflow: "hidden" }}>
           {localImages.gourmetNewBanner ? <Image source={localImages.gourmetNewBanner} style={[StyleSheet.absoluteFill, { width: "100%", height: "100%", transform: [{ scale: 1.05 }] }]} resizeMode="cover" /> : null}
           <LinearGradient colors={["transparent", "rgba(0,0,0,0.4)", "rgba(0,0,0,0.8)"]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />

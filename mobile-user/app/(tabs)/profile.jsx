@@ -19,6 +19,7 @@ import { registerPushDevice, unregisterPushDevice } from "../../src/push/notific
 import { localStore } from "../../src/utils/storage";
 import { getMediaUrl } from "../../src/utils/media";
 import { toast } from "../../src/utils/toast";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { palette, fonts } from "../../src/theme";
 
 const USER_SESSION_PREFERENCE_KEYS = ["userVegMode", "food-under-250-filters"];
@@ -54,7 +55,7 @@ function SectionTitle({ children }) {
 
 function ProfileInner() {
   const router = useRouter();
-  const { userProfile, vegMode, setVegMode, getDefaultAddress, addresses } = useProfile();
+  const { userProfile, vegMode, setVegMode, getDefaultAddress, addresses, refreshProfile } = useProfile();
   const { openLocationSelector } = useLocationSelector();
   const companyName = useCompanyName();
   const { theme: appearance, setTheme: setAppearance } = useTheme();
@@ -143,6 +144,24 @@ function ProfileInner() {
     };
   }, []);
 
+  // Pull-to-refresh: reload profile/addresses plus the cached wallet balance and referral reward
+  const { refreshControl } = usePullRefresh(() =>
+    Promise.allSettled([
+      refreshProfile?.(),
+      userAPI.getWallet().then((res) => {
+        const bal = Number((res?.data?.data?.wallet || res?.data?.wallet)?.balance);
+        const finalBal = Number.isFinite(bal) ? bal : 0;
+        setWalletBalance(finalBal);
+        profilePageCache.walletBalance = finalBal;
+      }),
+      userAPI.getReferralStats().then((res) => {
+        const finalReward = Number(res?.data?.data?.stats?.rewardAmount) || 0;
+        setReferralReward(finalReward);
+        profilePageCache.referralReward = finalReward;
+      }),
+    ]),
+  );
+
   const refId = userProfile?._id || userProfile?.id || userProfile?.referralCode || "";
   const referralLink = refId ? `${WEB_ORIGIN}/food/user/auth/login?ref=${encodeURIComponent(String(refId))}` : "";
   const handleShareReferral = async () => {
@@ -228,7 +247,7 @@ function ProfileInner() {
 
   return (
     <Screen bg="#f5f5f5">
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, paddingBottom: 96 }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, paddingBottom: 96 }} showsVerticalScrollIndicator={false} refreshControl={refreshControl}>
         <Pressable onPress={() => router.navigate("/")} hitSlop={8} style={{ width: 32, height: 32, justifyContent: "center", marginBottom: 16 }}>
           <ArrowLeft size={20} color={palette.black} />
         </Pressable>

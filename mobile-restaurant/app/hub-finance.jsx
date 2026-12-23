@@ -76,9 +76,17 @@ function OrderRow({ order }) {
       <View style={{ alignItems: "flex-end" }}>
         <Txt weight={700} style={{ fontSize: 14, color: palette.gray900 }}>{inr(order.payout)}</Txt>
         <Txt style={{ fontSize: 11, color: palette.gray500 }}>Earning</Txt>
+        <DeliveryFeeNote order={order} />
       </View>
     </View>
   );
+}
+
+/** Own-rider orders: the earning includes the delivery fee (after admin's delivery commission). */
+function DeliveryFeeNote({ order }) {
+  if (!(Number(order?.deliveryFeeShare) > 0)) return null;
+  const cut = Number(order.deliveryFeeCommission) > 0 ? ` (after ${inr(order.deliveryFeeCommission)} commission)` : "";
+  return <Txt style={{ fontSize: 11, color: palette.green600, marginTop: 2, textAlign: "right" }}>incl. {inr(order.deliveryFeeShare)} delivery fee{cut}</Txt>;
 }
 
 export default function HubFinanceScreen() {
@@ -156,6 +164,7 @@ export default function HubFinanceScreen() {
       earnings: invoiceOrders.reduce((s, o) => s + (o.payout || o.restaurantEarning || 0), 0),
       commission: invoiceOrders.reduce((s, o) => s + (o.commission || 0), 0),
       gross: invoiceOrders.reduce((s, o) => s + (o.totalAmount || o.orderTotal || 0), 0),
+      deliveryFeeEarned: invoiceOrders.reduce((s, o) => s + (Number(o.deliveryFeeShare) || 0), 0),
     }),
     [invoiceOrders],
   );
@@ -228,6 +237,12 @@ export default function HubFinanceScreen() {
                     {cycle?.start ? <Txt style={{ fontSize: 12, color: palette.gray500 }}>{`${cycle.start.day} ${cycle.start.month} – ${cycle.end?.day} ${cycle.end?.month} ${cycle.start.year || ""}`}</Txt> : null}
                     <Txt weight={800} style={{ fontSize: 28, color: palette.gray900, marginTop: 4 }}>{inr(payout)}</Txt>
                     <Txt style={{ fontSize: 13, color: palette.gray500, marginTop: 2 }}>{cycle?.totalOrders || 0} {cycle?.totalOrders === 1 ? "order" : "orders"}</Txt>
+                    {Number(cycle?.deliveryFeeEarned) > 0 ? (
+                      <View style={styles.feeBox}>
+                        <Txt style={{ fontSize: 13, color: palette.green600 }}>Delivery fee earned (own riders)</Txt>
+                        <Txt weight={700} style={{ fontSize: 13, color: palette.green600 }}>{inr(cycle.deliveryFeeEarned)}</Txt>
+                      </View>
+                    ) : null}
                     <Pressable disabled={!(payout > 0)} onPress={() => setWithdrawOpen(true)} style={[styles.withdraw, { backgroundColor: payout > 0 ? palette.black : palette.gray200 }]}>
                       <Wallet size={18} color={payout > 0 ? palette.white : palette.gray500} />
                       <Txt weight={600} style={{ color: payout > 0 ? palette.white : palette.gray500 }}>Withdraw</Txt>
@@ -314,6 +329,7 @@ export default function HubFinanceScreen() {
                   ["Earnings", inr(summary.earnings)],
                   ["Commission", inr(summary.commission)],
                   ["Gross amount", inr(summary.gross)],
+                  ...(summary.deliveryFeeEarned > 0 ? [["Delivery fee earned", inr(summary.deliveryFeeEarned)]] : []),
                 ].map(([l, v]) => (
                   <View key={l} style={styles.sumCell}>
                     <Txt style={{ fontSize: 11, color: palette.gray500 }}>{l}</Txt>
@@ -340,6 +356,7 @@ export default function HubFinanceScreen() {
                       <Txt style={styles.invMeta}>Commission: {inr(o.commission)}</Txt>
                       <Txt weight={600} style={[styles.invMeta, { color: palette.green600 }]}>Earning: {inr(o.payout || o.restaurantEarning)}</Txt>
                     </View>
+                    <DeliveryFeeNote order={o} />
                   </View>
                 ))
               )}
@@ -399,6 +416,7 @@ const styles = StyleSheet.create({
   tab: { flex: 1, height: 44, borderRadius: 999, borderWidth: 1, borderColor: palette.gray300, alignItems: "center", justifyContent: "center", backgroundColor: palette.white },
   h2: { fontSize: 16, color: palette.gray900, marginBottom: 10 },
   card: { backgroundColor: palette.white, borderRadius: 14, borderWidth: 1, borderColor: palette.gray200, padding: 16 },
+  feeBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: palette.green50, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, marginTop: 10 },
   withdraw: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, borderRadius: 10, marginTop: 16 },
   empty: { fontSize: 13, color: palette.gray500, textAlign: "center", padding: 16 },
   wRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14 },

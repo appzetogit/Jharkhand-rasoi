@@ -37,6 +37,7 @@ import { useProfile } from "../../src/context/ProfileContext";
 import { useAppLocation } from "../../src/context/LocationProvider";
 import { useLocationSelector } from "../../src/context/SearchOverlayContext";
 import { restaurantAPI, publicGetOnce, getPublicLandingSettings, getPublicExploreIcons, getPublicCategories, getPublicGourmetRestaurants } from "../../src/api";
+import { usePullRefreshTick } from "../../src/hooks/usePullRefresh";
 import { getRestaurantAvailabilityStatus } from "../../src/utils/restaurantAvailability";
 import { getRestaurantDisplayName } from "../../src/utils/restaurantDisplayName";
 import { primeOutletTimingsCache } from "../../src/utils/outletTimingsCache";
@@ -214,6 +215,12 @@ export default function HomeScreen() {
   const [loadingRealCategories, setLoadingRealCategories] = useState(true);
   const [menuCategories, setMenuCategories] = useState([]);
   const [loadingMenuCategories, setLoadingMenuCategories] = useState(false);
+  const { refreshTick, refreshControl } = usePullRefreshTick(loadingRestaurants || loadingBanners || loadingLandingConfig || loadingRealCategories, { progressViewOffset: insets.top });
+  // Pull-to-refresh: drop the home cache before the effects below re-run (effects run in declaration order)
+  useEffect(() => {
+    if (!refreshTick) return;
+    Object.assign(homePageCache, { landingExploreFetched: false, heroBannersFetched: false, restaurantsData: null });
+  }, [refreshTick]);
   const [selectedCategory, setSelectedCategory] = useState("All");
 
   const [activeFilters, setActiveFilters] = useState(new Set());
@@ -316,7 +323,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveZoneId, effectiveZoneLoading]);
+  }, [effectiveZoneId, effectiveZoneLoading, refreshTick]);
 
   /* ---------- landing config ---------- */
   useEffect(() => {
@@ -361,7 +368,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveZoneId, effectiveZoneLoading]);
+  }, [effectiveZoneId, effectiveZoneLoading, refreshTick]);
 
   /* ---------- hero banners ---------- */
   useEffect(() => {
@@ -392,7 +399,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveZoneId, effectiveZoneLoading]);
+  }, [effectiveZoneId, effectiveZoneLoading, refreshTick]);
 
   /* ---------- advertisements ---------- */
   useEffect(() => {
@@ -403,7 +410,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshTick]);
 
   /* ---------- restaurants ---------- */
   const fetchRestaurants = useCallback(
@@ -556,7 +563,7 @@ export default function HomeScreen() {
 
   useEffect(() => {
     fetchRestaurants(appliedFilters);
-  }, [appliedFilters, fetchRestaurants]);
+  }, [appliedFilters, fetchRestaurants, refreshTick]);
 
   // recalc distances on location change
   useEffect(() => {
@@ -1089,6 +1096,7 @@ export default function HomeScreen() {
         ListFooterComponent={renderFooter()}
         onScroll={handleListScroll}
         scrollEventThrottle={16}
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
         initialNumToRender={4}
         maxToRenderPerBatch={4}
