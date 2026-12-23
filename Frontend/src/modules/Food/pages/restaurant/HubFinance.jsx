@@ -7,6 +7,19 @@ const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
+const formatInr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+/** Own-rider orders: the earning includes the delivery fee (after admin's delivery commission). */
+function DeliveryFeeNote({ order }) {
+  if (!(Number(order?.deliveryFeeShare) > 0)) return null
+  return (
+    <p className="text-xs text-green-700 mt-0.5">
+      incl. {formatInr(order.deliveryFeeShare)} delivery fee
+      {Number(order.deliveryFeeCommission) > 0 ? ` (after ${formatInr(order.deliveryFeeCommission)} commission)` : ''}
+    </p>
+  )
+}
+
 
 export default function HubFinance() {
   const navigate = useNavigate()
@@ -174,7 +187,8 @@ export default function HubFinance() {
     const earnings = invoiceOrders.reduce((sum, order) => sum + (order.payout || order.restaurantEarning || 0), 0)
     const commission = invoiceOrders.reduce((sum, order) => sum + (order.commission || 0), 0)
     const gross = invoiceOrders.reduce((sum, order) => sum + (order.totalAmount || order.orderTotal || 0), 0)
-    return { earnings, commission, gross, count: invoiceOrders.length }
+    const deliveryFeeEarned = invoiceOrders.reduce((sum, order) => sum + (Number(order.deliveryFeeShare) || 0), 0)
+    return { earnings, commission, gross, deliveryFeeEarned, count: invoiceOrders.length }
   }, [invoiceOrders])
 
   const handleViewDetails = () => {
@@ -796,6 +810,12 @@ export default function HubFinance() {
                     <p className="text-sm text-gray-600 mb-4">
                       {financeData?.currentCycle?.totalOrders || 0} {financeData?.currentCycle?.totalOrders === 1 ? 'order' : 'orders'}
                     </p>
+                    {financeData?.currentCycle?.deliveryFeeEarned > 0 && (
+                      <div className="flex items-center justify-between rounded-md bg-green-50 px-3 py-2 mb-2">
+                        <span className="text-sm text-green-800">Delivery fee earned (own riders)</span>
+                        <span className="text-sm font-semibold text-green-800">{formatInr(financeData.currentCycle.deliveryFeeEarned)}</span>
+                      </div>
+                    )}
                     <button
                       onClick={() => setShowWithdrawalModal(true)}
                       disabled={!(financeData?.currentCycle?.estimatedPayout > 0)}
@@ -1081,6 +1101,7 @@ export default function HubFinance() {
                                 <p className="text-xs text-gray-500">
                                   Earning
                                 </p>
+                                <DeliveryFeeNote order={order} />
                               </div>
                             </div>
                           </div>
@@ -1113,6 +1134,7 @@ export default function HubFinance() {
                                 <p className="text-xs text-gray-500">
                                   Earning
                                 </p>
+                                <DeliveryFeeNote order={order} />
                               </div>
                             </div>
                           </div>
@@ -1156,6 +1178,12 @@ export default function HubFinance() {
                   <p className="text-xs text-gray-600">Gross amount</p>
                   <p className="text-base font-semibold text-gray-900">₹{invoiceSummary.gross.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                 </div>
+                {invoiceSummary.deliveryFeeEarned > 0 && (
+                  <div className="rounded-md bg-green-50 p-3">
+                    <p className="text-xs text-green-700">Delivery fee earned (in earnings)</p>
+                    <p className="text-base font-semibold text-green-800">{formatInr(invoiceSummary.deliveryFeeEarned)}</p>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1181,6 +1209,7 @@ export default function HubFinance() {
                             ₹{(order.payout || order.restaurantEarning || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </p>
                           <p className="text-xs text-gray-500">Earning</p>
+                          <DeliveryFeeNote order={order} />
                         </div>
                       </div>
                     </div>

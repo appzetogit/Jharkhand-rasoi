@@ -6,6 +6,11 @@ const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "";
 // changes (new native module / plugin / permission) — updates only reach builds with the same runtime.
 const EAS_PROJECT_ID = "89b38bed-1a1c-40f8-bdc8-e31aabb27e63";
 const UPDATES_CHANNEL = "production";
+// OTA updates come from our own server (Backend /api/v1/ota), published with `node scripts/ota.mjs push user`.
+// OTA_PROVIDER=eas points back at Expo — used only by `ota.mjs push --also-eas` for phones on older Play builds.
+// Changing this URL needs a new Play build: it is baked into the native app.
+const UPDATES_URL =
+  process.env.OTA_PROVIDER === "eas" ? `https://u.expo.dev/${EAS_PROJECT_ID}` : "https://jharkhandrasoi.com/api/v1/ota/user/manifest";
 
 module.exports = {
   expo: {
@@ -14,7 +19,7 @@ module.exports = {
     version: "1.0.1",
     runtimeVersion: { policy: "appVersion" },
     updates: {
-      url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
+      url: UPDATES_URL,
       requestHeaders: { "expo-channel-name": UPDATES_CHANNEL },
       checkAutomatically: "ON_LOAD",
       fallbackToCacheTimeout: 0,

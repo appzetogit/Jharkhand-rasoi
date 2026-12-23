@@ -68,6 +68,10 @@ const foodTransactionSchema = new mongoose.Schema({
         paymentGatewayFee: { type: Number, default: 0 },
         tcs: { type: Number, default: 0 },
         riderShare: { type: Number, required: true },
+        /** Franchise own-delivery orders: delivery fee minus admin's cut. Already included in restaurantShare. */
+        franchiseDeliveryShare: { type: Number, default: 0 },
+        /** Admin's cut of the delivery fee on franchise own-delivery orders. Included in platformNetProfit. */
+        deliveryFeeCommission: { type: Number, default: 0 },
         platformNetProfit: { type: Number, required: true },
         taxAmount: { type: Number, default: 0 }
     },
@@ -181,7 +185,7 @@ roundMoneyPaths(foodTransactionSchema, [
     'pricing.restaurantCommission', 'pricing.discount', 'pricing.total',
     'amounts.totalCustomerPaid', 'amounts.restaurantShare', 'amounts.restaurantCommission', 'amounts.gstOnItem',
     'amounts.gstOnCommission', 'amounts.paymentGatewayFee', 'amounts.tcs', 'amounts.riderShare',
-    'amounts.platformNetProfit', 'amounts.taxAmount',
+    'amounts.platformNetProfit', 'amounts.taxAmount', 'amounts.franchiseDeliveryShare', 'amounts.deliveryFeeCommission',
     'payment.amountDue', 'payment.qr.amount', 'refund.amount', 'dispute.amount',
     'refunds.amount', 'history.amount'
 ]);

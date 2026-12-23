@@ -25,6 +25,7 @@ const AllZonesMap = lazy(() => import("@food/pages/admin/restaurant/AllZonesMap"
 const DeliveryBoyViewMap = lazy(() => import("@food/pages/admin/restaurant/DeliveryBoyViewMap"));
 const RestaurantsList = lazy(() => import("@food/pages/admin/restaurant/RestaurantsList"));
 const FranchiseRecords = lazy(() => import("@food/pages/admin/restaurant/FranchiseRecords"));
+const FranchiseDeliveryCommission = lazy(() => import("@food/pages/admin/restaurant/FranchiseDeliveryCommission"));
 const AddRestaurant = lazy(() => import("@food/pages/admin/restaurant/AddRestaurant"));
 const JoiningRequest = lazy(() => import("@food/pages/admin/restaurant/JoiningRequest"));
 const RestaurantCommission = lazy(() => import("@food/pages/admin/restaurant/RestaurantCommission"));
@@ -225,6 +226,7 @@ export default function AdminRouter() {
             <Route path="restaurants/edit/:id" element={<EditRestaurant />} />
             <Route path="restaurants/joining-request" element={<JoiningRequest />} />
             <Route path="restaurants/commission" element={<RestaurantCommission />} />
+            <Route path="restaurants/franchise-delivery-commission" element={<FranchiseDeliveryCommission />} />
             <Route path="restaurants/discount" element={<RestaurantDiscount />} />
             <Route path="restaurants/complaints" element={<RestaurantComplaints />} />
             <Route path="restaurants/reviews" element={<RestaurantReviews />} />

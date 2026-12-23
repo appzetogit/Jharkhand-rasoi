@@ -1,5 +1,5 @@
 /** Port of pages/user/profile/ReferEarn.jsx */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { ArrowLeft, Share2, Users, Wallet, CircleCheck, Clock3, CircleX } from "lucide-react-native";
@@ -12,6 +12,7 @@ import { useCompanyName } from "../../src/hooks/useCompanyName";
 import { useProfile } from "../../src/context/ProfileContext";
 import { userAPI } from "../../src/api";
 import { toast } from "../../src/utils/toast";
+import { usePullRefresh } from "../../src/hooks/usePullRefresh";
 import { palette } from "../../src/theme";
 
 const R = "₹";
@@ -29,39 +30,43 @@ function ReferEarnScreen() {
   const [stats, setStats] = useState({ referralCount: 0, totalReferralEarnings: 0, rewardAmount: 0, totalInvited: 0, creditedCount: 0, pendingCount: 0, rejectedCount: 0 });
   const [invited, setInvited] = useState([]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        const r = await userAPI.getReferralDetails();
-        const s = r?.data?.data?.stats || {};
-        const inv = r?.data?.data?.invitedFriends || [];
-        if (!cancelled) {
-          setStats({
-            referralCount: Number(s.referralCount) || 0,
-            totalReferralEarnings: Number(s.totalReferralEarnings) || 0,
-            rewardAmount: Number(s.rewardAmount) || 0,
-            totalInvited: Number(s.totalInvited) || 0,
-            creditedCount: Number(s.creditedCount) || 0,
-            pendingCount: Number(s.pendingCount) || 0,
-            rejectedCount: Number(s.rejectedCount) || 0,
-          });
-          setInvited(Array.isArray(inv) ? inv : []);
-        }
-      } catch {
-        if (!cancelled) {
-          setInvited([]);
-          toast.error("Failed to load referral details");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+  const mountedRef = useRef(true);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    try {
+      if (!silent) setLoading(true);
+      const r = await userAPI.getReferralDetails();
+      const s = r?.data?.data?.stats || {};
+      const inv = r?.data?.data?.invitedFriends || [];
+      if (mountedRef.current) {
+        setStats({
+          referralCount: Number(s.referralCount) || 0,
+          totalReferralEarnings: Number(s.totalReferralEarnings) || 0,
+          rewardAmount: Number(s.rewardAmount) || 0,
+          totalInvited: Number(s.totalInvited) || 0,
+          creditedCount: Number(s.creditedCount) || 0,
+          pendingCount: Number(s.pendingCount) || 0,
+          rejectedCount: Number(s.rejectedCount) || 0,
+        });
+        setInvited(Array.isArray(inv) ? inv : []);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    } catch {
+      if (mountedRef.current) {
+        setInvited([]);
+        toast.error("Failed to load referral details");
+      }
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    load();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [load]);
+  const { refreshControl } = usePullRefresh(() => load({ silent: true }));
 
   const refId = userProfile?._id || userProfile?.id || userProfile?.referralCode || "";
   const referralLink = refId ? `${WEB_ORIGIN}/food/user/auth/login?ref=${encodeURIComponent(String(refId))}` : "";
@@ -88,7 +93,7 @@ function ReferEarnScreen() {
 
   return (
     <Screen bg="#f5f5f5">
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 96 }} refreshControl={refreshControl}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 20 }}>
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/profile"))} style={{ width: 32, height: 32, justifyContent: "center" }}><ArrowLeft size={20} color={palette.black} /></Pressable>
           <Txt weight={700} style={{ fontSize: 20, color: palette.black }}>Refer & Earn</Txt>

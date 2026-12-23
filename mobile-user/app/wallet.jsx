@@ -11,6 +11,7 @@ import { LinearGradient } from "../src/components/ui/LinearGradient";
 import { userAPI } from "../src/api";
 import { useCompanyName } from "../src/hooks/useCompanyName";
 import { toast } from "../src/utils/toast";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { palette } from "../src/theme";
 
 const FILTERS = [
@@ -41,9 +42,9 @@ function WalletScreen() {
   const [error, setError] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
 
-  const fetchWalletData = async () => {
+  const fetchWalletData = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const r = await userAPI.getWallet();
       const w = r?.data?.data?.wallet || r?.data?.wallet;
@@ -61,6 +62,7 @@ function WalletScreen() {
   useEffect(() => {
     fetchWalletData();
   }, []);
+  const { refreshControl } = usePullRefresh(() => fetchWalletData({ silent: true }));
 
   const referralEarnings = useMemo(() => {
     if (wallet?.referralEarnings != null) return Number(wallet.referralEarnings) || 0;
@@ -78,7 +80,7 @@ function WalletScreen() {
         <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/profile"))} style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}><ArrowLeft size={20} color={palette.gray700} /></Pressable>
         <Txt weight={700} style={{ fontSize: 18, color: palette.gray900 }}>Wallet</Txt>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingVertical: 24, gap: 24 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingVertical: 24, gap: 24 }} refreshControl={refreshControl}>
         {loading ? (
           <View style={{ paddingVertical: 48, alignItems: "center" }}><ActivityIndicator size="large" color={palette.gray600} /></View>
         ) : error ? (

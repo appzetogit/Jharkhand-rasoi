@@ -1,6 +1,7 @@
 /** Port of pages/user/search/ProfessionalSearch.jsx (+ PremiumLoader, voice overlay). */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, Star, Clock, Search, BadgePercent, Mic, X, History, MapPin, Utensils, Flame } from "lucide-react-native";
@@ -151,17 +152,17 @@ export default function SearchScreen() {
   }, [zoneId]);
 
   const performSearch = useCallback(
-    async (term, catId) => {
+    async (term, catId, { fresh = false } = {}) => {
       if (!term && !catId) {
         setResults({ restaurants: [], dishes: [] });
         return;
       }
       const key = `${term}-${catId}-${zoneId}`;
-      if (sessionSearchCache.has(key)) {
+      if (!fresh && sessionSearchCache.has(key)) {
         setResults(sessionSearchCache.get(key));
         return;
       }
-      setLoading(true);
+      if (!fresh) setLoading(true);
       try {
         const r = await searchAPI.unifiedSearch({ q: term, categoryId: catId, lat: userCoords?.latitude, lng: userCoords?.longitude, zoneId });
         if (r.data?.success) {
@@ -182,6 +183,8 @@ export default function SearchScreen() {
     router.setParams({ q: debounced || undefined, cat: selectedCategoryId || undefined });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced, selectedCategoryId, performSearch]);
+  // Pull-to-refresh re-runs the current search, skipping the session cache
+  const { refreshControl } = usePullRefresh(() => performSearch(debounced, selectedCategoryId, { fresh: true }));
 
   const handleClear = () => {
     setQuery("");
@@ -219,7 +222,7 @@ export default function SearchScreen() {
         </View>
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 32 + insets.bottom }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 32 + insets.bottom }} refreshControl={refreshControl}>
         {!query && !loading && history.length > 0 ? (
           <View style={{ marginBottom: 24 }}>
             <Txt weight={900} style={styles.sectionLabel}>RECENT SEARCHES</Txt>

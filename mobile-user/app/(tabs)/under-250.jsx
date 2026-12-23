@@ -19,6 +19,7 @@ import { flattenMenuItems, getMenuFromResponse } from "../../src/utils/menuItems
 import { calculateDistance, formatDistance, getItemDiscountPercent } from "../../src/utils/common";
 import { getRestaurantAvailabilityStatus } from "../../src/utils/restaurantAvailability";
 import { toast } from "../../src/utils/toast";
+import { usePullRefreshTick } from "../../src/hooks/usePullRefresh";
 import { palette } from "../../src/theme";
 
 const R = "₹";
@@ -80,6 +81,7 @@ export default function Under250Screen() {
   const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
   const [under250Restaurants, setUnder250Restaurants] = useState(() => (isCacheValid ? pageCache.under250Restaurants || [] : []));
   const [loadingRestaurants, setLoadingRestaurants] = useState(() => !(isCacheValid && pageCache.allRawRestaurants));
+  const { refreshTick, refreshControl } = usePullRefreshTick(loadingRestaurants);
   const [under250PriceLimit, setUnder250PriceLimit] = useState(250);
   const [allRawRestaurants, setAllRawRestaurants] = useState(() => (isCacheValid ? pageCache.allRawRestaurants || [] : []));
   const [visibleRestaurantCount, setVisibleRestaurantCount] = useState(() => (isCacheValid ? pageCache.visibleRestaurantCount || 0 : 0));
@@ -102,12 +104,12 @@ export default function Under250Screen() {
 
   // banners
   useEffect(() => {
-    if (pageCache.zoneId === zoneId && pageCache.bannerImages?.length > 0) {
+    if (!refreshTick && pageCache.zoneId === zoneId && pageCache.bannerImages?.length > 0) {
       setBannerImages(pageCache.bannerImages);
       return undefined;
     }
     let cancelled = false;
-    publicGetOnce("/food/hero-banners/under-250/public", { params: { zoneId } })
+    publicGetOnce("/food/hero-banners/under-250/public", { params: { zoneId }, noCache: refreshTick > 0 })
       .then((res) => {
         if (cancelled) return;
         const data = res?.data?.data;
@@ -121,7 +123,7 @@ export default function Under250Screen() {
     return () => {
       cancelled = true;
     };
-  }, [zoneId]);
+  }, [zoneId, refreshTick]);
 
   useEffect(() => {
     if (bannerImages.length <= 1) return undefined;
@@ -175,7 +177,7 @@ export default function Under250Screen() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoneId, isOutOfService]);
+  }, [zoneId, isOutOfService, refreshTick]);
 
   // 2. menus for chunk
   useEffect(() => {
@@ -616,6 +618,7 @@ export default function Under250Screen() {
           onEndReachedThreshold={0.6}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 24 }}
+          refreshControl={refreshControl}
         />
       </View>
       <StickyCartCard bottom={16} />

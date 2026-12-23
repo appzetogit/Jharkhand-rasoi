@@ -723,6 +723,14 @@ export const adminAPI = {
     adminClient.get(`/food/admin/franchise/${restaurantId}/reports`, { params }),
   getAllFranchiseRecords: (params = {}) =>
     adminClient.get('/food/admin/franchise/all-records', { params }),
+  getFranchiseDeliveryCommissions: () =>
+    adminClient.get('/food/admin/franchise/delivery-commissions'),
+  updateGlobalFranchiseDeliveryCommission: (body) =>
+    adminClient.put('/food/admin/franchise/delivery-commissions/global', body),
+  setFranchiseDeliveryCommission: (restaurantId, body) =>
+    adminClient.put(`/food/admin/franchise/delivery-commissions/${restaurantId}`, body),
+  resetFranchiseDeliveryCommission: (restaurantId) =>
+    adminClient.delete(`/food/admin/franchise/delivery-commissions/${restaurantId}`),
 };
 
 /** Restaurant API - OTP login via new backend; no email/password. */

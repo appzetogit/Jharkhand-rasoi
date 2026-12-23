@@ -70,6 +70,10 @@ const pricingSchema = new mongoose.Schema(
         deliveryFee: { type: Number, default: 0, min: 0 },
         platformFee: { type: Number, default: 0, min: 0 },
         deliveryTip: { type: Number, default: 0, min: 0 },
+        /** Who keeps the delivery fee: the franchise when its own riders deliver, else the platform. */
+        deliveryFeeTo: { type: String, enum: ['platform', 'franchise'], default: 'platform' },
+        /** Admin's cut of the delivery fee on franchise own-delivery orders. */
+        franchiseDeliveryCommission: { type: Number, default: 0, min: 0 },
         restaurantCommission: { type: Number, default: 0, min: 0 },
         gstOnItem: { type: Number, default: 0, min: 0 },
         gstOnCommission: { type: Number, default: 0, min: 0 },

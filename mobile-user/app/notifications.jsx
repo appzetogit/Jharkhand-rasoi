@@ -11,6 +11,7 @@ import Txt from "../src/components/ui/Txt";
 import Screen from "../src/components/ui/Screen";
 import RequireAuth from "../src/components/RequireAuth";
 import useNotificationInbox from "../src/hooks/useNotificationInbox";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { localStore } from "../src/utils/storage";
 import { addAppListener, dispatchAppEvent } from "../src/utils/events";
 import { palette } from "../src/theme";
@@ -30,7 +31,8 @@ function NotificationsScreen() {
       return [];
     }
   });
-  const { items: broadcast, unreadCount: broadcastUnread, markAsRead, dismiss, dismissAll } = useNotificationInbox("user", { limit: 100 });
+  const { items: broadcast, unreadCount: broadcastUnread, markAsRead, dismiss, dismissAll, refresh: refreshInbox } = useNotificationInbox("user", { limit: 100 });
+  const { refreshControl } = usePullRefresh(refreshInbox);
 
   useEffect(() => {
     localStore.setItem(KEY, JSON.stringify(list));
@@ -77,7 +79,7 @@ function NotificationsScreen() {
 
   return (
     <Screen bg={palette.white}>
-      <ScrollView contentContainerStyle={{ padding: 12, paddingVertical: 16 }}>
+      <ScrollView contentContainerStyle={{ padding: 12, paddingVertical: 16 }} refreshControl={refreshControl}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 }}>
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" }}><ArrowLeft size={16} color={palette.gray900} /></Pressable>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>

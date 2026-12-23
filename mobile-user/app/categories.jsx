@@ -1,5 +1,5 @@
 /** Port of pages/user/Categories.jsx (4-column grid at phone width). */
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { ArrowLeft, Search, Grid2x2 } from "lucide-react-native";
@@ -9,6 +9,7 @@ import Skeleton from "../src/components/ui/Skeleton";
 import AppImage from "../src/components/ui/AppImage";
 import { getPublicCategories } from "../src/api";
 import { useAppLocation } from "../src/context/LocationProvider";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { foodImages } from "../src/constants/images";
 import { BACKEND_ORIGIN } from "../src/config";
 import { palette, fonts } from "../src/theme";
@@ -30,10 +31,9 @@ export default function CategoriesScreen() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
 
-  useEffect(() => {
-    (async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
       try {
-        setLoading(true);
+        if (!silent) setLoading(true);
         const data = await getPublicCategories(zoneId || null);
         const list = data?.categories || (Array.isArray(data) ? data : []);
         if (Array.isArray(list)) {
@@ -50,8 +50,12 @@ export default function CategoriesScreen() {
       } finally {
         setLoading(false);
       }
-    })();
   }, [zoneId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+  const { refreshControl } = usePullRefresh(() => load({ silent: true }));
 
   const filtered = categories.filter((c) => (c.name || "").toLowerCase().includes(q.toLowerCase()));
 
@@ -64,7 +68,7 @@ export default function CategoriesScreen() {
           <Txt weight={700} style={{ fontSize: 10, color: "#737373", letterSpacing: 2, marginTop: 4 }}>WHAT'S ON YOUR MIND?</Txt>
         </View>
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }} refreshControl={refreshControl}>
         <View style={{ paddingHorizontal: 16, paddingVertical: 24 }}>
           <View style={{ justifyContent: "center" }}>
             <Search size={20} color="#a3a3a3" style={{ position: "absolute", left: 16, zIndex: 1 }} />

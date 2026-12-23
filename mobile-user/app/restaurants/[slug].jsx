@@ -27,6 +27,7 @@ import { buildCartLineId, getDefaultFoodVariant, getFoodDisplayPrice, getFoodPri
 import { localImages } from "../../src/constants/images";
 import { toast } from "../../src/utils/toast";
 import { palette, fonts } from "../../src/theme";
+import { usePullRefreshTick } from "../../src/hooks/usePullRefresh";
 
 const R = "₹";
 
@@ -159,6 +160,8 @@ function RestaurantDetailsContent() {
   const [loadingRestaurant, setLoadingRestaurant] = useState(true);
   const [restaurantError, setRestaurantError] = useState(null);
   const fetchedRef = useRef({ done: false, slug: null, zoneId: null });
+  const { refreshTick, refreshControl } = usePullRefreshTick(loadingRestaurant || loadingMenuItems);
+  const handledTickRef = useRef(0);
   const scrollRef = useRef(null);
   const sectionY = useRef({});
   const dishY = useRef({});
@@ -177,9 +180,12 @@ function RestaurantDetailsContent() {
   /* -------- fetch restaurant + menu -------- */
   useEffect(() => {
     let cancelled = false;
+    // Pull-to-refresh bumps refreshTick: refetch even though this restaurant is already loaded
+    const forced = refreshTick !== handledTickRef.current;
+    handledTickRef.current = refreshTick;
     const run = async () => {
       if (!slug) return;
-      if (fetchedRef.current.done && fetchedRef.current.slug === slug && fetchedRef.current.zoneId === zoneId && restaurant) return;
+      if (!forced && fetchedRef.current.done && fetchedRef.current.slug === slug && fetchedRef.current.zoneId === zoneId && restaurant) return;
       try {
         setLoadingRestaurant(!fetchedRef.current.done && !restaurant);
         setRestaurantError(null);
@@ -354,7 +360,7 @@ function RestaurantDetailsContent() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, zoneId]);
+  }, [slug, zoneId, refreshTick]);
 
   // recalc distance when user location changes
   const rLat = restaurant?.locationObject?.latitude || (Array.isArray(restaurant?.locationObject?.coordinates) ? restaurant.locationObject.coordinates[1] : null);
@@ -967,6 +973,7 @@ function RestaurantDetailsContent() {
           }}
           scrollEventThrottle={200}
           contentContainerStyle={{ paddingBottom: 160 }}
+          refreshControl={refreshControl}
         >
           <View style={{ paddingHorizontal: 16, paddingTop: 16, gap: 12 }}>
             {/* Summary card */}

@@ -1,7 +1,8 @@
 /** Port of pages/user/Offers.jsx (banner SVG drawn natively). */
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Rect, Circle, Text as SvgText } from "react-native-svg";
 import { ArrowLeft, Star, Clock } from "lucide-react-native";
 import Txt from "../src/components/ui/Txt";
@@ -11,6 +12,7 @@ import AppImage from "../src/components/ui/AppImage";
 import Button from "../src/components/ui/Button";
 import { restaurantAPI } from "../src/api";
 import { toast } from "../src/utils/toast";
+import { usePullRefresh } from "../src/hooks/usePullRefresh";
 import { palette } from "../src/theme";
 
 function OfferBanner() {
@@ -34,10 +36,9 @@ export default function OffersScreen() {
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    (async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
       try {
-        setLoading(true);
+        if (!silent) setLoading(true);
         setError(null);
         const r = await restaurantAPI.getPublicOffers();
         const d = r?.data?.data;
@@ -52,12 +53,17 @@ export default function OffersScreen() {
       } finally {
         setLoading(false);
       }
-    })();
-  }, [reloadKey]);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load, reloadKey]);
+  const insets = useSafeAreaInsets();
+  const { refreshControl } = usePullRefresh(() => load({ silent: true }), { progressViewOffset: insets.top });
 
   return (
     <Screen bg={palette.white} edges={[]} padTop={false}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} refreshControl={refreshControl}>
         <View style={{ height: 220, overflow: "hidden" }}>
           <OfferBanner />
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={styles.back}><ArrowLeft size={20} color={palette.white} /></Pressable>

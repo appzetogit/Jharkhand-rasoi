@@ -4,6 +4,7 @@ import { FoodTransaction } from '../../orders/models/foodTransaction.model.js';
 import { FoodRestaurant } from '../models/restaurant.model.js';
 import { FoodRestaurantWithdrawal } from '../models/foodRestaurantWithdrawal.model.js';
 import { getRestaurantBalances } from '../../../../core/payments/payoutBalances.service.js';
+import { round2 } from '../../../../utils/money.js';
 
 function toTwoDigitYearString(dateObj) {
     const y = String(dateObj.getFullYear());
@@ -108,6 +109,9 @@ export async function getRestaurantFinance(restaurantId, query = {}) {
             orderTotal: orderTotalExclTax,
             totalAmount: tx.amounts?.totalCustomerPaid || 0,
             payout: tx.amounts?.restaurantShare || 0,
+            // part of payout: delivery fee kept on own-rider orders, net of admin's delivery commission
+            deliveryFeeShare: tx.amounts?.franchiseDeliveryShare || 0,
+            deliveryFeeCommission: tx.amounts?.deliveryFeeCommission || 0,
             commission: tx.amounts?.restaurantCommission || 0,
             paymentMethod: tx.paymentMethod || order?.payment?.method,
             orderStatus: order?.orderStatus || order?.deliveryState?.currentPhase || order?.deliveryState?.status,
@@ -134,6 +138,8 @@ export async function getRestaurantFinance(restaurantId, query = {}) {
         // Franchise own delivery: COD cash its riders handed over, and what it owes admin beyond its earnings
         cashHeldByOutlet: balances.cashHeld,
         dueToAdmin: balances.dueToAdmin,
+        // Delivery fee kept on own-rider orders this cycle (already inside totalEarnings)
+        deliveryFeeEarned: round2(currentCycleOrders.reduce((sum, o) => sum + (Number(o.deliveryFeeShare) || 0), 0)),
         totalOrders: currentCycleOrders.length,
         payoutDate: null,
         orders: currentCycleOrders
@@ -181,6 +187,9 @@ export async function getRestaurantFinance(restaurantId, query = {}) {
                 orderTotal: orderTotalExclTax,
                 totalAmount: tx.amounts?.totalCustomerPaid || 0,
                 payout: tx.amounts?.restaurantShare || 0,
+                // part of payout: delivery fee kept on own-rider orders, net of admin's delivery commission
+                deliveryFeeShare: tx.amounts?.franchiseDeliveryShare || 0,
+                deliveryFeeCommission: tx.amounts?.deliveryFeeCommission || 0,
                 commission: tx.amounts?.restaurantCommission || 0,
                 paymentMethod: tx.paymentMethod || order?.payment?.method,
                 orderStatus: order?.orderStatus || order?.deliveryState?.currentPhase || order?.deliveryState?.status,

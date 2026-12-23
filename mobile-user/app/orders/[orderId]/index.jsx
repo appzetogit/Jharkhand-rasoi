@@ -1,6 +1,6 @@
 /** Live order tracking — port of pages/user/orders/OrderTracking.jsx */
 import React, { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Linking, Pressable, ScrollView, StyleSheet, TextInput, Vibration, View } from "react-native";
+import { ActivityIndicator, Animated, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, Vibration, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import Svg, { Circle, Path } from "react-native-svg";
 import { ArrowLeft, Share2, Star, RefreshCw, Phone, User, ChevronRight, MessageSquare, X, Check, Shield, ShieldCheck, Receipt, Clock, Calendar } from "lucide-react-native";
@@ -792,7 +792,7 @@ function OrderTrackingScreen() {
           ) : null}
         </View>
 
-        <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 96 }} refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} colors={["#d97706"]} tintColor="#d97706" />}>
           {!isDeliveredOrder && orderStatus !== "cancelled" && orderStatus !== "dead" && !scheduledPending ? (
             <MapErrorBoundary>
               {effRestaurant && effCustomer ? (

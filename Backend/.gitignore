@@ -19,6 +19,7 @@ pids
 *.seed
 *.pid.lock
 /uploads/
+/ota-updates/
 !src/modules/uploads/
 backups/
 *.dump

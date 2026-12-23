@@ -396,9 +396,20 @@ export async function createOrder(userId, dto) {
   normalizedPricing.paymentGatewayFee = commissionSnapshot.paymentGatewayFee || 0;
   normalizedPricing.tcs = commissionSnapshot.tcs || 0;
 
+  // Franchise own-delivery: the franchise pays its riders, so it keeps the delivery fee
+  // (base fee, not its GST) minus admin's delivery commission. Platform orders: admin keeps the fee.
+  const safeDeliveryFee = Number.isFinite(normalizedPricing.deliveryFee) ? normalizedPricing.deliveryFee : 0;
+  normalizedPricing.deliveryFeeTo = isFranchiseOwnDelivery ? "franchise" : "platform";
+  normalizedPricing.franchiseDeliveryCommission = isFranchiseOwnDelivery
+    ? await foodTransactionService.getFranchiseDeliveryCommission(dto.restaurantId, safeDeliveryFee)
+    : 0;
+  const platformDeliveryFee = isFranchiseOwnDelivery
+    ? normalizedPricing.franchiseDeliveryCommission
+    : safeDeliveryFee;
+
   const platformProfit = Math.max(
     0,
-    (Number.isFinite(normalizedPricing.deliveryFee) ? normalizedPricing.deliveryFee : 0) +
+    platformDeliveryFee +
       (Number.isFinite(normalizedPricing.platformFee) ? normalizedPricing.platformFee : 0) +
       normalizedPricing.restaurantCommission + 
       normalizedPricing.gstOnItem +

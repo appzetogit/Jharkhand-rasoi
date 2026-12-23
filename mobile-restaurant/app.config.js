@@ -12,6 +12,11 @@ const hasGoogleServices = fs.existsSync(googleServicesPath);
 // runtimeVersion = app `version`: bump `version` whenever native code changes — updates only reach builds with the same runtime.
 const EAS_PROJECT_ID = "c5bc47b9-2b4e-4312-a510-c8bbaa2afd9a";
 const UPDATES_CHANNEL = "production";
+// OTA updates come from our own server (Backend /api/v1/ota), published with `node scripts/ota.mjs push restaurant`.
+// OTA_PROVIDER=eas points back at Expo — used only by `ota.mjs push --also-eas` for phones on older Play builds.
+// Changing this URL needs a new Play build: it is baked into the native app.
+const UPDATES_URL =
+  process.env.OTA_PROVIDER === "eas" ? `https://u.expo.dev/${EAS_PROJECT_ID}` : "https://jharkhandrasoi.com/api/v1/ota/restaurant/manifest";
 
 module.exports = {
   expo: {
@@ -20,7 +25,7 @@ module.exports = {
     version: "1.0.1",
     runtimeVersion: { policy: "appVersion" },
     updates: EAS_PROJECT_ID
-      ? { url: `https://u.expo.dev/${EAS_PROJECT_ID}`, requestHeaders: { "expo-channel-name": UPDATES_CHANNEL }, checkAutomatically: "ON_LOAD", fallbackToCacheTimeout: 0 }
+      ? { url: UPDATES_URL, requestHeaders: { "expo-channel-name": UPDATES_CHANNEL }, checkAutomatically: "ON_LOAD", fallbackToCacheTimeout: 0 }
       : { enabled: false },
     orientation: "portrait",
     icon: "./assets/icon.png",

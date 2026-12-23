@@ -22,6 +22,7 @@ import * as liveMonitorController from '../controllers/liveMonitor.controller.js
 import * as appIntroAdController from '../controllers/appIntroAd.controller.js';
 import * as restaurantDelayAlertController from '../controllers/restaurantDelayAlert.controller.js';
 import * as payoutsController from '../controllers/payouts.controller.js';
+import * as franchiseDeliveryCommissionController from '../controllers/franchiseDeliveryCommission.controller.js';
 import * as dailySalesController from '../controllers/dailySales.controller.js';
 import { upload } from '../../../../middleware/upload.js';
 import menuBulkRoutes from './menuBulk.routes.js';
@@ -317,6 +318,11 @@ router.delete('/app-intro-ads/:id', appIntroAdController.deleteAppIntroAd);
 
 // ----- Franchise Management -----
 router.get('/franchise/all-records', getAllFranchiseOverviewController);
+// Admin's cut of the delivery fee on franchise own-delivery orders
+router.get('/franchise/delivery-commissions', franchiseDeliveryCommissionController.list);
+router.put('/franchise/delivery-commissions/global', franchiseDeliveryCommissionController.updateGlobal);
+router.put('/franchise/delivery-commissions/:restaurantId', franchiseDeliveryCommissionController.setForFranchise);
+router.delete('/franchise/delivery-commissions/:restaurantId', franchiseDeliveryCommissionController.resetForFranchise);
 router.get('/franchise/:restaurantId/stock', getAdminFranchiseStockController);
 router.post('/franchise/:restaurantId/stock/allocate', allocateAdminFranchiseStockController);
 router.delete('/franchise/:restaurantId/stock/:stockId', removeAdminFranchiseStockController);

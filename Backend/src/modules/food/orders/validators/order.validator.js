@@ -55,9 +55,11 @@ const pricingSchema = z.object({
     packagingFee: z.number().min(0).optional(),
     deliveryFee: z.number().min(0).optional(),
     platformFee: z.number().min(0).optional(),
+    deliveryTip: z.coerce.number().min(0).optional(),
     discount: z.number().min(0).optional(),
     total: z.number().min(0),
-    currency: z.string().optional()
+    currency: z.string().optional(),
+    couponCode: z.string().nullable().optional()
 });
 
 export function validateCalculateOrderDto(body) {
@@ -77,7 +79,10 @@ export function validateCalculateOrderDto(body) {
         deliveryAddressId: z.string().nullable().optional(),
         zoneId: z.string().nullable().optional(),
         couponCode: z.string().nullable().optional(),
-        deliveryFleet: z.string().nullable().optional()
+        deliveryFleet: z.string().nullable().optional(),
+        // Unknown keys are stripped, so anything pricing reads must be listed here
+        paymentMethod: z.string().nullable().optional(),
+        deliveryTip: z.coerce.number().min(0).optional()
     });
     const result = schema.safeParse(body);
     if (!result.success) {

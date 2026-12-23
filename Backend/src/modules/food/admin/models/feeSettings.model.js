@@ -26,6 +26,11 @@ const feeSettingsSchema = new mongoose.Schema(
         dispatchRadiusExpansionEnabled: { type: Boolean, default: true },
         dispatchRadiusTiers: { type: [Number], default: [2, 4, 6, 8, 15] },
         globalRestaurantCommission: { type: Number, min: 0, default: 0 },
+        /** Default cut admin takes from the delivery fee on franchise own-delivery orders (the rest goes to the franchise). */
+        globalFranchiseDeliveryCommission: {
+            type: { type: String, enum: ['percentage', 'amount'], default: 'percentage' },
+            value: { type: Number, min: 0, default: 0 }
+        },
         globalGstOnItem: { type: Number, min: 0, max: 100, default: 0 },
         globalGstOnCommission: { type: Number, min: 0, max: 100, default: 18 },
         globalPaymentGatewayFee: { type: Number, min: 0, max: 100, default: 2 },
