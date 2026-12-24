@@ -152,6 +152,7 @@ function RestaurantDetailsContent() {
   const [loadingMenuItems, setLoadingMenuItems] = useState(true);
   const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [combos, setCombos] = useState([]);
+  const [selectedCombo, setSelectedCombo] = useState(null);
   const [selectedMenuCategory, setSelectedMenuCategory] = useState("all");
   const [visibleItemCount, setVisibleItemCount] = useState(20);
   const [showScan, setShowScan] = useState(true);
@@ -1160,7 +1161,7 @@ function RestaurantDetailsContent() {
                       const image = combo.image || (Array.isArray(combo.images) && combo.images[0]) || "";
                       const contents = (Array.isArray(combo.items) ? combo.items : []).map((ci) => `${ci.quantity || 1} x ${ci.name}${ci.variantName ? ` (${ci.variantName})` : ""}`).join(" + ");
                       return (
-                        <View key={combo.id || combo._id} style={styles.comboCard}>
+                        <Pressable key={combo.id || combo._id} onPress={() => setSelectedCombo(combo)} style={styles.comboCard}>
                           <View style={{ height: 128, backgroundColor: palette.gray100 }}>
                             {image ? <AppImage src={image} style={StyleSheet.absoluteFill} width={600} /> : null}
                             {savings > 0 ? (
@@ -1193,7 +1194,7 @@ function RestaurantDetailsContent() {
                               )}
                             </View>
                           </View>
-                        </View>
+                        </Pressable>
                       );
                     })}
                   </ScrollView>
@@ -1470,6 +1471,87 @@ function RestaurantDetailsContent() {
         ) : null}
       </BottomSheet>
 
+      {/* Combo detail sheet: what the customer gets in the combo */}
+      <BottomSheet visible={!!selectedCombo} onClose={() => setSelectedCombo(null)} contentStyle={{ overflow: "visible" }}>
+        {selectedCombo ? (() => {
+          const items = Array.isArray(selectedCombo.items) ? selectedCombo.items : [];
+          const comboPrice = Number(selectedCombo.comboPrice ?? selectedCombo.price) || 0;
+          const originalPrice = Number(selectedCombo.originalPrice) || 0;
+          const savings = Math.max(0, originalPrice - comboPrice);
+          const image = selectedCombo.image || (Array.isArray(selectedCombo.images) && selectedCombo.images[0]) || "";
+          const q = getComboQuantity(selectedCombo);
+          // Close before a login redirect, otherwise the sheet stays on top of the login screen.
+          const changeQty = (next, close) => {
+            if (close || !isModuleAuthenticated("user")) setSelectedCombo(null);
+            updateComboQuantity(selectedCombo, next);
+          };
+          return (
+            <>
+              <Pressable onPress={() => setSelectedCombo(null)} style={styles.closeFloat} accessibilityRole="button" accessibilityLabel="Close combo details"><X size={20} color={palette.white} /></Pressable>
+              {image ? (
+                <View style={{ height: 200, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden", backgroundColor: palette.gray100 }}>
+                  <AppImage src={image} style={StyleSheet.absoluteFill} width={1000} />
+                </View>
+              ) : null}
+              <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ padding: 16 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                  <VegBox isVeg={selectedCombo.isVeg === true || selectedCombo.foodType === "Veg"} size={20} />
+                  <Txt weight={700} style={{ fontSize: 20, color: palette.gray900, flex: 1 }}>{selectedCombo.name}</Txt>
+                </View>
+                {selectedCombo.description ? <Txt weight={400} style={{ fontSize: 14, color: palette.gray600, lineHeight: 22, marginBottom: 12 }}>{selectedCombo.description}</Txt> : null}
+                <Txt weight={700} style={{ fontSize: 15, color: palette.gray900, marginTop: 4 }}>What you'll get</Txt>
+                {items.map((ci, idx) => {
+                  const count = Number(ci.quantity) || 1;
+                  return (
+                    <View key={`${ci.foodId}-${ci.variantId || ""}-${idx}`} style={styles.comboItemRow}>
+                      <View style={styles.comboItemImg}>
+                        {ci.image ? <AppImage src={ci.image} style={StyleSheet.absoluteFill} width={200} /> : <Utensils size={18} color={palette.gray400} />}
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <VegBox isVeg={ci.foodType === "Veg"} size={14} />
+                          <Txt weight={600} style={{ fontSize: 14, color: palette.gray900, flex: 1 }}>{ci.name}</Txt>
+                        </View>
+                        <Txt weight={400} style={{ fontSize: 12, color: palette.gray500 }}>{ci.variantName ? `${ci.variantName} · ` : ""}Qty: {count}</Txt>
+                      </View>
+                      <Txt weight={500} style={{ fontSize: 13, color: palette.gray600 }}>{R}{Math.round((Number(ci.unitPrice) || 0) * count)}</Txt>
+                    </View>
+                  );
+                })}
+                <View style={{ marginTop: 12, gap: 6 }}>
+                  {savings > 0 ? (
+                    <View style={styles.comboSumRow}>
+                      <Txt weight={400} style={{ fontSize: 13, color: palette.gray500 }}>Regular total</Txt>
+                      <Txt weight={400} style={{ fontSize: 13, color: palette.gray500, textDecorationLine: "line-through" }}>{R}{Math.round(originalPrice)}</Txt>
+                    </View>
+                  ) : null}
+                  <View style={styles.comboSumRow}>
+                    <Txt weight={700} style={{ fontSize: 15, color: palette.gray900 }}>Combo price</Txt>
+                    <Txt weight={700} style={{ fontSize: 15, color: palette.gray900 }}>{R}{Math.round(comboPrice)}</Txt>
+                  </View>
+                  {savings > 0 ? <Txt weight={600} style={{ fontSize: 13, color: palette.green600 }}>You save {R}{Math.round(savings)}</Txt> : null}
+                </View>
+              </ScrollView>
+              <View style={styles.actionBar}>
+                <View style={[styles.qtyBox, shouldShowGrayscale && { opacity: 0.5 }]}>
+                  <Pressable disabled={q === 0 || shouldShowGrayscale} onPress={() => changeQty(Math.max(0, q - 1))} accessibilityLabel="Decrease combo quantity">
+                    <Minus size={20} color={q === 0 ? palette.gray300 : palette.gray600} />
+                  </Pressable>
+                  <Txt weight={600} style={{ fontSize: 18, color: palette.gray900, minWidth: 32, textAlign: "center" }}>{q}</Txt>
+                  <Pressable disabled={shouldShowGrayscale} onPress={() => changeQty(q + 1)} accessibilityLabel="Increase combo quantity">
+                    <Plus size={20} color={palette.gray600} />
+                  </Pressable>
+                </View>
+                <Pressable disabled={shouldShowGrayscale} onPress={() => changeQty(q + 1, true)} style={[styles.addItemBtn, shouldShowGrayscale && { backgroundColor: palette.gray300, opacity: 0.5 }]}>
+                  <Txt weight={600} style={{ fontSize: 14, color: palette.black }}>Add combo</Txt>
+                  <Txt weight={700} style={{ fontSize: 16, color: palette.black }}>{R}{Math.round(comboPrice)}</Txt>
+                </Pressable>
+              </View>
+            </>
+          );
+        })() : null}
+      </BottomSheet>
+
       {/* Offers sheet */}
       <BottomSheet visible={showOffersSheet} onClose={() => setShowOffersSheet(false)} maxHeightRatio={0.85}>
         <View style={[styles.sheetHead, { paddingTop: 24 }]}>
@@ -1640,6 +1722,9 @@ const styles = StyleSheet.create({
   dashedBox: { borderRadius: 16, borderWidth: 1, borderStyle: "dashed", borderColor: palette.gray300, backgroundColor: palette.white, paddingHorizontal: 20, paddingVertical: 32, alignItems: "center" },
   comboCard: { width: 260, borderRadius: 16, borderWidth: 1, borderColor: palette.gray200, backgroundColor: palette.white, overflow: "hidden", elevation: 1 },
   saveBadge: { position: "absolute", top: 8, left: 8, borderRadius: 999, backgroundColor: palette.green600, paddingHorizontal: 8, paddingVertical: 2 },
+  comboItemRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: palette.gray100 },
+  comboItemImg: { width: 52, height: 52, borderRadius: 10, overflow: "hidden", backgroundColor: palette.gray100, alignItems: "center", justifyContent: "center" },
+  comboSumRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   comboQty: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "rgba(254,198,0,0.4)", borderRadius: 8, overflow: "hidden" },
   comboAdd: { borderRadius: 8, borderWidth: 1, borderColor: palette.yellow, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: palette.white },
   dish: { flexDirection: "row", gap: 16, padding: 16, paddingBottom: 28, borderBottomWidth: 1, borderBottomColor: palette.gray100, borderRadius: 16 },

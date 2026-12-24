@@ -157,6 +157,7 @@ function RestaurantDetailsContent() {
   const [loadingMenuItems, setLoadingMenuItems] = useState(true)
   const [menuUnavailable, setMenuUnavailable] = useState(false)
   const [combos, setCombos] = useState([])
+  const [selectedCombo, setSelectedCombo] = useState(null)
   const [selectedMenuCategory, setSelectedMenuCategory] = useState("all")
   const [visibleItemCount, setVisibleItemCount] = useState(20)
   const dishCardRefs = useRef({})
@@ -2961,7 +2962,8 @@ function RestaurantDetailsContent() {
                     return (
                       <div
                         key={combo.id || combo._id}
-                        className="snap-start flex-shrink-0 w-[260px] md:w-[300px] rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#1a1a1a] overflow-hidden shadow-sm"
+                        onClick={() => setSelectedCombo(combo)}
+                        className="cursor-pointer snap-start flex-shrink-0 w-[260px] md:w-[300px] rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#1a1a1a] overflow-hidden shadow-sm"
                       >
                         <div className="relative h-32 bg-gray-100 dark:bg-gray-800">
                           {image ? (
@@ -2986,7 +2988,9 @@ function RestaurantDetailsContent() {
                           </div>
                         </div>
                         <div className="p-3 space-y-2">
-                          <h3 className="font-bold text-gray-900 dark:text-white leading-tight line-clamp-1">{combo.name}</h3>
+                          <h3 className="font-bold text-gray-900 dark:text-white leading-tight">
+                            <button type="button" className="block w-full text-left line-clamp-1">{combo.name}</button>
+                          </h3>
                           <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 min-h-[2rem]">{contents}</p>
                           <div className="flex items-end justify-between gap-2">
                             <div>
@@ -3000,7 +3004,10 @@ function RestaurantDetailsContent() {
                               ) : null}
                             </div>
                             {qty > 0 ? (
-                              <div className="flex items-center border border-primary/40 rounded-lg overflow-hidden bg-white dark:bg-gray-900">
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex items-center border border-primary/40 rounded-lg overflow-hidden bg-white dark:bg-gray-900"
+                              >
                                 <button
                                   type="button"
                                   onClick={() => updateComboQuantity(combo, qty - 1)}
@@ -3022,7 +3029,10 @@ function RestaurantDetailsContent() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => updateComboQuantity(combo, 1)}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  updateComboQuantity(combo, 1)
+                                }}
                                 className="rounded-lg border border-primary bg-white dark:bg-gray-900 px-4 py-1.5 text-sm font-bold text-primary hover:bg-primary/5"
                               >
                                 ADD
@@ -4004,6 +4014,165 @@ function RestaurantDetailsContent() {
                 </motion.div>
               </>
             )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Combo Detail Modal: what the customer gets in the combo */}
+      {typeof window !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {selectedCombo && (() => {
+              const items = Array.isArray(selectedCombo.items) ? selectedCombo.items : []
+              const comboPrice = Number(selectedCombo.comboPrice ?? selectedCombo.price) || 0
+              const originalPrice = Number(selectedCombo.originalPrice) || 0
+              const savings = Math.max(0, originalPrice - comboPrice)
+              const image = selectedCombo.image || (Array.isArray(selectedCombo.images) && selectedCombo.images[0]) || ""
+              const qty = getComboQuantity(selectedCombo)
+              const vegMark = (veg) => (
+                <span className={`h-4 w-4 rounded-sm border-2 ${veg ? "border-green-600" : "border-red-600"} bg-white flex items-center justify-center flex-shrink-0`}>
+                  <span className={`h-2 w-2 rounded-full ${veg ? "bg-green-600" : "bg-red-600"}`} />
+                </span>
+              )
+              return [
+                <motion.div
+                  key="combo-backdrop"
+                  className="fixed inset-0 bg-black/40 z-[9999]"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={() => setSelectedCombo(null)}
+                />,
+                <motion.div
+                  key="combo-sheet"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={selectedCombo.name}
+                  className="fixed inset-x-0 bottom-0 md:mx-auto md:bottom-8 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[85vh] w-full md:max-w-lg flex flex-col"
+                  initial={{ y: "100%" }}
+                  animate={{ y: 0 }}
+                  exit={{ y: "110%" }}
+                  transition={{ type: "spring", damping: 30, stiffness: 400 }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCombo(null)}
+                    aria-label="Close combo details"
+                    className="absolute -top-[44px] left-1/2 -translate-x-1/2 h-10 w-10 rounded-full bg-gray-800 flex items-center justify-center hover:bg-gray-900 shadow-lg"
+                  >
+                    <X className="h-5 w-5 text-white" />
+                  </button>
+                  <div className="flex-1 min-h-0 overflow-y-auto rounded-t-3xl">
+                    {image ? (
+                      <img
+                        src={image}
+                        alt={selectedCombo.name}
+                        className="w-full h-52 object-cover bg-gray-100 dark:bg-gray-800"
+                        onError={(e) => {
+                          e.target.style.display = "none"
+                        }}
+                      />
+                    ) : null}
+                    <div className="p-4">
+                      <div className="flex items-center gap-2 mb-2">
+                        {vegMark(selectedCombo.isVeg === true || selectedCombo.foodType === "Veg")}
+                        <h2 className="text-xl font-bold text-gray-900 dark:text-white">{selectedCombo.name}</h2>
+                      </div>
+                      {selectedCombo.description ? (
+                        <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 leading-relaxed">{selectedCombo.description}</p>
+                      ) : null}
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">What you&apos;ll get</h3>
+                      <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                        {items.map((ci, idx) => {
+                          const count = Number(ci.quantity) || 1
+                          return (
+                            <li key={`${ci.foodId}-${ci.variantId || ""}-${idx}`} className="flex items-center gap-3 py-2.5">
+                              <div className="h-14 w-14 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 flex-shrink-0">
+                                {ci.image ? (
+                                  <img
+                                    src={ci.image}
+                                    alt={ci.name}
+                                    className="h-full w-full object-cover"
+                                    onError={(e) => {
+                                      e.target.style.display = "none"
+                                    }}
+                                  />
+                                ) : null}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  {vegMark(ci.foodType === "Veg")}
+                                  <span className="text-sm font-semibold text-gray-900 dark:text-white">{ci.name}</span>
+                                </div>
+                                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                  {ci.variantName ? `${ci.variantName} · ` : ""}Qty: {count}
+                                </p>
+                              </div>
+                              <span className="text-sm text-gray-600 dark:text-gray-400">
+                                {RUPEE_SYMBOL}{Math.round((Number(ci.unitPrice) || 0) * count)}
+                              </span>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                      <div className="mt-3 space-y-1">
+                        {savings > 0 ? (
+                          <div className="flex justify-between text-sm text-gray-500 dark:text-gray-400">
+                            <span>Regular total</span>
+                            <span className="line-through">{RUPEE_SYMBOL}{Math.round(originalPrice)}</span>
+                          </div>
+                        ) : null}
+                        <div className="flex justify-between font-bold text-gray-900 dark:text-white">
+                          <span>Combo price</span>
+                          <span>{RUPEE_SYMBOL}{Math.round(comboPrice)}</span>
+                        </div>
+                        {savings > 0 ? (
+                          <p className="text-sm font-semibold text-green-600">You save {RUPEE_SYMBOL}{Math.round(savings)}</p>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="border-t border-gray-200 dark:border-gray-800 p-4 flex items-center gap-4">
+                    <div className={`flex items-center gap-3 border-2 border-gray-300 dark:border-gray-700 rounded-lg px-3 h-[44px] text-gray-600 dark:text-gray-400 ${shouldShowGrayscale ? "opacity-50" : ""}`}>
+                      <button
+                        type="button"
+                        aria-label="Decrease combo quantity"
+                        disabled={qty === 0 || shouldShowGrayscale}
+                        onClick={() => updateComboQuantity(selectedCombo, Math.max(0, qty - 1))}
+                        className="disabled:text-gray-300 dark:disabled:text-gray-600 disabled:cursor-not-allowed"
+                      >
+                        <Minus className="h-5 w-5" />
+                      </button>
+                      <span className="text-lg font-semibold min-w-[2rem] text-center text-gray-900 dark:text-white">{qty}</span>
+                      <button
+                        type="button"
+                        aria-label="Increase combo quantity"
+                        disabled={shouldShowGrayscale}
+                        onClick={() => updateComboQuantity(selectedCombo, qty + 1)}
+                        className="disabled:cursor-not-allowed"
+                      >
+                        <Plus className="h-5 w-5" />
+                      </button>
+                    </div>
+                    <Button
+                      className={`flex-1 h-[44px] rounded-lg font-semibold flex items-center justify-center gap-2 ${shouldShowGrayscale
+                        ? "bg-gray-300 dark:bg-gray-700 text-gray-500 cursor-not-allowed opacity-50"
+                        : "bg-[var(--primary)] hover:opacity-90 text-white"
+                        }`}
+                      disabled={shouldShowGrayscale}
+                      onClick={() => {
+                        updateComboQuantity(selectedCombo, qty + 1)
+                        setSelectedCombo(null)
+                      }}
+                    >
+                      <span>Add combo</span>
+                      <span className="text-base font-bold">{RUPEE_SYMBOL}{Math.round(comboPrice)}</span>
+                    </Button>
+                  </div>
+                </motion.div>,
+              ]
+            })()}
           </AnimatePresence>,
           document.body
         )}
