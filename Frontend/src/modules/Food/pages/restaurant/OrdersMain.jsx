@@ -24,6 +24,7 @@ import {
   Bike,
   Phone,
   MapPin,
+  Navigation,
   Search,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -43,6 +44,7 @@ import autoTable from "jspdf-autotable";
 import ResendNotificationButton from "@food/components/restaurant/ResendNotificationButton";
 import FranchiseRiderAssign, { ORDERS_REFRESH_EVENT, canFranchiseAssign } from "@food/components/restaurant/FranchiseRiderAssign";
 import { loadBusinessSettings } from "@food/utils/businessSettings";
+import { getDeliveryRouteUrl } from "@food/utils/deliveryRoute";
 const debugLog = (...args) => { };
 const debugWarn = (...args) => { };
 const debugError = (...args) => { };
@@ -133,6 +135,7 @@ const transformOrderForList = (order) => {
     dispatchStatus: order.dispatch?.status || null,
     isFranchiseDelivery: Boolean(order.isFranchiseDelivery),
     deliveryDistanceKm: order.deliveryDistanceKm ?? null,
+    routeUrl: getDeliveryRouteUrl(order),
     preparingTimestamp: order.tracking?.preparing?.timestamp
       ? new Date(order.tracking.preparing.timestamp)
       : new Date(order.createdAt || Date.now()),
@@ -3545,6 +3548,17 @@ export default function OrdersMain() {
                         {Number(selectedOrder.deliveryDistanceKm).toFixed(1)} km to customer
                       </span>
                     )}
+                    {selectedOrder.routeUrl && (
+                      <a
+                        href={selectedOrder.routeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open route to customer in Google Maps"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600 border border-blue-600 font-semibold text-white hover:bg-blue-700">
+                        <Navigation className="w-3.5 h-3.5" />
+                        Map
+                      </a>
+                    )}
                     {selectedOrder.customerPhone && (
                       <a
                         href={`tel:${selectedOrder.customerPhone}`}
@@ -3733,6 +3747,7 @@ function OrderCard({
   customerSubscription = null,
   isFranchiseDelivery = false,
   deliveryDistanceKm = null,
+  routeUrl = null,
 }) {
   const normalizedStatus = String(status || "").toLowerCase();
   const isReady = normalizedStatus === "ready";
@@ -3771,7 +3786,7 @@ function OrderCard({
       )}
 
       <div
-        onClick={() => onSelect?.({ orderId, mongoId, status, customerName, customerPhone, type, tableOrToken, timePlaced, eta, itemsSummary, paymentMethod, scheduledAt, restaurantNote, pickupOtp, deliveryPartnerId, deliveryPartner, deliveryAddress, dispatchStatus, cancellationReason, rejectionReason, isPriority, priorityLevel, customerSubscription, isFranchiseDelivery, deliveryDistanceKm })}
+        onClick={() => onSelect?.({ orderId, mongoId, status, customerName, customerPhone, type, tableOrToken, timePlaced, eta, itemsSummary, paymentMethod, scheduledAt, restaurantNote, pickupOtp, deliveryPartnerId, deliveryPartner, deliveryAddress, dispatchStatus, cancellationReason, rejectionReason, isPriority, priorityLevel, customerSubscription, isFranchiseDelivery, deliveryDistanceKm, routeUrl })}
         className="flex gap-3 items-start cursor-pointer pl-1">
 
         {/* Photo Container - Smaller for mobile */}
@@ -3839,13 +3854,24 @@ function OrderCard({
           )}
 
           {/* Franchise own delivery: distance + customer number, so the outlet can brief its rider */}
-          {isFranchiseDelivery && (Number.isFinite(Number(deliveryDistanceKm)) || customerPhone) && (
+          {isFranchiseDelivery && (Number.isFinite(Number(deliveryDistanceKm)) || routeUrl || customerPhone) && (
             <div className="flex items-center gap-2 text-[9px] font-semibold text-slate-600 mb-1" onClick={(e) => e.stopPropagation()}>
               {deliveryDistanceKm != null && Number.isFinite(Number(deliveryDistanceKm)) && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
                   <Bike className="w-2.5 h-2.5" />
                   {Number(deliveryDistanceKm).toFixed(1)} km
                 </span>
+              )}
+              {routeUrl && (
+                <a
+                  href={routeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open route to customer in Google Maps"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 border border-blue-600 text-white hover:bg-blue-700">
+                  <Navigation className="w-2.5 h-2.5" />
+                  Map
+                </a>
               )}
               {customerPhone && (
                 <a
@@ -4088,6 +4114,7 @@ function PreparingOrders({
         dispatchStatus: order.dispatch?.status || null,
         isFranchiseDelivery: Boolean(order.isFranchiseDelivery),
         deliveryDistanceKm: order.deliveryDistanceKm ?? null,
+        routeUrl: getDeliveryRouteUrl(order),
         customerPhone: order.userId?.phone || order.customerPhone || order.deliveryAddress?.phone || null,
         paymentMethod: order.paymentMethod || order.payment?.method || null,
         scheduledAt: order.scheduledAt || null,
@@ -4293,6 +4320,7 @@ function PreparingOrders({
                 customerPhone={order.customerPhone}
                 isFranchiseDelivery={order.isFranchiseDelivery}
                 deliveryDistanceKm={order.deliveryDistanceKm}
+                routeUrl={order.routeUrl}
                 onSelect={onSelectOrder}
                 onCancel={onCancel}
                 onMarkReady={handleMarkReady}

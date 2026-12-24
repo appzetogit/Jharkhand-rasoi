@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { Copy, FileText, Phone, Bike, User, MapPin, ChevronDown, ChevronUp, CheckCircle2, XCircle } from "lucide-react-native";
+import { Copy, FileText, Phone, Bike, User, MapPin, Navigation, ChevronDown, ChevronUp, CheckCircle2, XCircle } from "lucide-react-native";
 import Screen from "../../src/components/ui/Screen";
 import PageHeader from "../../src/components/ui/PageHeader";
 import Txt from "../../src/components/ui/Txt";
@@ -12,6 +12,7 @@ import AppImage from "../../src/components/ui/AppImage";
 import { restaurantAPI } from "../../src/api";
 import { addAppListener } from "../../src/utils/events";
 import { toast } from "../../src/utils/toast";
+import { getDeliveryRouteUrl } from "../../src/utils/deliveryRoute";
 import { palette, rt } from "../../src/theme";
 
 const firstNumber = (...v) => {
@@ -82,6 +83,7 @@ function transform(order) {
     billing: { itemSubtotal, taxes, packagingFee, deliveryFee, platformFee, discount, total, paymentStatus, restaurantCommission, gstOnItem, gstOnCommission, paymentGatewayFee, tcs, restaurantGets, deliveryDistance },
     deliveryPartner: partner,
     isFranchiseDelivery: order.dispatch?.mode === "franchise_own",
+    routeUrl: getDeliveryRouteUrl(order),
     reason: order.cancellationReason || "",
     restaurantNote: order.restaurantNote || "",
     pickupOtp: order.pickupOtp || null,
@@ -279,11 +281,25 @@ export default function OrderDetailsScreen() {
                 <MapPin size={12} color="#f43f5e" style={{ marginTop: 2 }} />
                 <Txt style={{ fontSize: 12, color: palette.gray600, flex: 1 }}>{order.customer.location}</Txt>
               </View>
-              {order.isFranchiseDelivery && order.customer.phone ? (
-                <Pressable onPress={() => Linking.openURL(`tel:${order.customer.phone}`)} style={[styles.callBtn, { alignSelf: "flex-start", marginTop: 8 }]}>
-                  <Phone size={14} color="#1d4ed8" />
-                  <Txt weight={700} style={{ fontSize: 12, color: "#1d4ed8" }}>{order.customer.phone}</Txt>
-                </Pressable>
+              {order.isFranchiseDelivery ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                  {order.routeUrl ? (
+                    <Pressable
+                      onPress={() => Linking.openURL(order.routeUrl).catch(() => toast.error("Could not open Google Maps"))}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open route to customer in Google Maps"
+                      style={[styles.callBtn, { backgroundColor: palette.blue600 }]}>
+                      <Navigation size={14} color={palette.white} />
+                      <Txt weight={700} style={{ fontSize: 12, color: palette.white }}>Map</Txt>
+                    </Pressable>
+                  ) : null}
+                  {order.customer.phone ? (
+                    <Pressable onPress={() => Linking.openURL(`tel:${order.customer.phone}`)} style={styles.callBtn}>
+                      <Phone size={14} color="#1d4ed8" />
+                      <Txt weight={700} style={{ fontSize: 12, color: "#1d4ed8" }}>{order.customer.phone}</Txt>
+                    </Pressable>
+                  ) : null}
+                </View>
               ) : null}
             </View>
           </View>

@@ -1359,11 +1359,11 @@ export async function listOrdersRestaurant(restaurantId, query) {
     FoodOrder.countDocuments(filter),
   ]);
 
-  // Older orders have no stored distance: fall back to a straight-line estimate from the outlet.
-  const needsFallbackDistance = docs.some((d) => !Number.isFinite(d.deliveryDistanceKm));
-  const restCoords = needsFallbackDistance
+  // Outlet pin: start of the "Map" route link, and the base for the distance fallback below.
+  const restCoords = docs.length
     ? (await FoodRestaurant.findById(restaurantId).select('location').lean())?.location?.coordinates
     : null;
+  // Older orders have no stored distance: fall back to a straight-line estimate from the outlet.
   const distanceFor = (d) => {
     if (Number.isFinite(d.deliveryDistanceKm)) return d.deliveryDistanceKm;
     const drop = d.deliveryAddress?.location?.coordinates;
@@ -1377,6 +1377,7 @@ export async function listOrdersRestaurant(restaurantId, query) {
       const o = normalizeOrderForClient(d);
       if (d.pickupOtp) o.pickupOtp = d.pickupOtp;
       o.deliveryDistanceKm = distanceFor(d);
+      o.restaurantLocation = restCoords?.length === 2 ? { coordinates: restCoords } : null;
       o.isFranchiseDelivery = d.dispatch?.mode === 'franchise_own';
       return o;
     }),
