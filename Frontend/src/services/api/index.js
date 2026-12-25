@@ -570,6 +570,12 @@ export const adminAPI = {
     adminClient.post("/food/admin/orders/calculate", data),
   createManualOrder: (data) =>
     adminClient.post("/food/admin/orders/create-manual", data),
+  getManualOrderMenu: (restaurantId) =>
+    adminClient.get(`/food/admin/orders/manual-menu/${String(restaurantId)}`),
+  getManualOrderPayment: (orderId) =>
+    adminClient.get(`/food/admin/orders/${String(orderId)}/manual-payment`),
+  cancelManualOrderPayment: (orderId) =>
+    adminClient.post(`/food/admin/orders/${String(orderId)}/manual-payment/cancel`),
   getOrderById: (orderId) =>
     adminClient.get(`/food/admin/orders/${String(orderId)}`),
   acceptOrder: (orderId) =>

@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { AlertCircle, Clock, Utensils } from "lucide-react-native";
+import { AlertCircle, Clock, PhoneCall, Plus, Utensils } from "lucide-react-native";
 import Txt from "../../src/components/ui/Txt";
 import Spinner from "../../src/components/ui/Spinner";
 import RestaurantHeader from "../../src/components/RestaurantHeader";
@@ -373,6 +373,11 @@ export default function OrdersScreen() {
         stickyHeaderIndices={[1]}
       >
         <View>
+          <Pressable onPress={() => router.push("/outside-order")} style={({ pressed }) => [styles.outsideBtn, pressed && { opacity: 0.85 }]}>
+            <PhoneCall size={18} color={rt.primary} />
+            <Txt weight={700} style={{ flex: 1, fontSize: 14, color: rt.primary }}>Add outside order</Txt>
+            <Plus size={18} color={rt.primary} />
+          </Pressable>
           {!rs.isLoading && rs.status === "pending" && (rs.approvedAt || (rs.pendingUpdateReason && rs.pendingUpdateReason !== "New Registration")) ? (
             <View style={[styles.banner, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
               <Clock size={20} color={palette.amber600} />
@@ -496,6 +501,7 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
+  outsideBtn: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16, minHeight: 48, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1, borderColor: rt.border, backgroundColor: rt.primarySoft },
   banner: { flexDirection: "row", gap: 12, marginTop: 16, padding: 14, borderRadius: 16, borderWidth: 1 },
   verify: { marginTop: 16, padding: 18, borderRadius: 16, borderWidth: 1, borderColor: palette.gray100, backgroundColor: palette.white },
   reviewChip: { fontSize: 10, color: palette.purple600, backgroundColor: "#f3e8ff", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: "hidden" },

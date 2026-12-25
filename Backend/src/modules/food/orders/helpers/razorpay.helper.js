@@ -68,7 +68,7 @@ export function createPaymentLink({ amountPaise, currency = 'INR', description, 
 }
 
 /** Create a fixed-amount, single-use UPI QR owned by Razorpay (Live) or clean UPI fallback (Test/Local). */
-export async function createRazorpayQrCode({ amountPaise, closeBy, description, notes }) {
+export async function createRazorpayQrCode({ amountPaise, closeBy, description, notes, allowFallback = true }) {
     const instance = getRazorpayInstance();
     if (!instance) throw new Error('Razorpay not configured');
 
@@ -87,9 +87,12 @@ export async function createRazorpayQrCode({ amountPaise, closeBy, description, 
                 notes
             });
         } catch (err) {
+            if (!allowFallback) throw new Error(err?.error?.description || err?.message || 'QR creation failed');
             console.warn('[RazorpayHelper] Live QR creation error, using fallback:', err?.message || err);
         }
     }
+
+    if (!allowFallback) throw new Error('Razorpay UPI QR needs live keys');
 
     // Test mode fallback or live backup: Generate standard UPI dynamic QR code
     // Razorpay test accounts do not support dynamic UPI QR (/v1/payments/qr_codes),
@@ -144,6 +147,13 @@ export function fetchRazorpayQrCode(qrId) {
     const instance = getRazorpayInstance();
     if (!instance) return Promise.reject(new Error('Razorpay not configured'));
     return instance.qrCode.fetch(String(qrId));
+}
+
+/** Stop a QR code from accepting any payment. */
+export function closeRazorpayQrCode(qrId) {
+    const instance = getRazorpayInstance();
+    if (!instance) return Promise.reject(new Error('Razorpay not configured'));
+    return instance.qrCode.close(String(qrId));
 }
 
 export function verifyPaymentSignature(orderId, paymentId, signature) {

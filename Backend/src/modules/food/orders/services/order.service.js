@@ -143,6 +143,28 @@ export async function calculateOrder(userId, dto) {
   return calculateOrderPricing(userId, dto);
 }
 
+/**
+ * Ring the restaurant about a new order. An outside order was typed in by the restaurant itself,
+ * so it is accepted straight away instead (which also starts the rider search).
+ */
+async function announceOrderToRestaurant(order) {
+  if (order.placedBy !== "restaurant") {
+    void notifyRestaurantNewOrder(order);
+    return;
+  }
+  try {
+    await updateOrderStatusRestaurant(
+      String(order._id),
+      String(order.restaurantId),
+      "preparing",
+      "Outside order added by the restaurant",
+    );
+  } catch (err) {
+    logger.error(`Auto-accept failed for outside order ${order._id}: ${err?.message || err}`);
+    void notifyRestaurantNewOrder(order);
+  }
+}
+
 // ----- Create order -----
 export async function createOrder(userId, dto) {
   const restaurant = await FoodRestaurant.findById(dto.restaurantId)
@@ -465,6 +487,7 @@ export async function createOrder(userId, dto) {
       },
     ],
     note: dto.note || "",
+    placedBy: dto.placedBy || "customer",
     restaurantNote: dto.restaurantNote || "",
     sendCutlery: dto.sendCutlery !== false,
     deliveryFleet: dto.deliveryFleet || "standard",
@@ -561,7 +584,7 @@ export async function createOrder(userId, dto) {
     // call notifyRestaurantNewOrder() AFTER payment is confirmed — preventing a
     // duplicate FCM push to the restaurant for the same order.
     if (!isAwaitingOnlinePayment) {
-      void notifyRestaurantNewOrder(order);
+      await announceOrderToRestaurant(order);
     }
   } catch {
     // Don't block order placement on socket failures.
@@ -702,7 +725,7 @@ export async function afterOnlinePaymentCaptured(orderInput) {
     return;
   }
 
-  await notifyRestaurantNewOrder(order);
+  await announceOrderToRestaurant(order);
 
   await notifyOwnersSafely([{ ownerType: "USER", ownerId: order.userId }], {
     title: "Payment Successful! ✅",
@@ -929,6 +952,7 @@ export async function recoverStuckOrders() {
       'payment.method': 'razorpay',
       'payment.status': 'created',
       orderStatus: 'created',
+      'payment.qr.qrId': { $in: [null, ''] },
       createdAt: { $lt: new Date(now - FIFTEEN_MIN) },
     }).select('_id').limit(200).lean();
     const staleUnpaidResult = { modifiedCount: 0 };
@@ -955,6 +979,28 @@ export async function recoverStuckOrders() {
     }
     if (staleUnpaidResult.modifiedCount > 0) {
       logger.info(`Watchdog: Auto-cancelled ${staleUnpaidResult.modifiedCount} stale unpaid Razorpay orders.`);
+    }
+
+    // Prepaid QR orders (phone / outside orders): pick up payments the webhook missed, and cancel
+    // the ones whose QR ran out. If Razorpay cannot be reached, try again on the next run.
+    const qrOrders = await FoodOrder.find({
+      'payment.method': 'razorpay',
+      'payment.status': 'created',
+      orderStatus: 'created',
+      'payment.qr.qrId': { $gt: '' },
+    }).select('payment.qr.expiresAt').limit(100).lean();
+    if (qrOrders.length > 0) {
+      const { syncPrepaidQr, cancelUnpaid } = await import('./manualOrder.service.js');
+      for (const qrOrder of qrOrders) {
+        try {
+          const paid = await syncPrepaidQr(qrOrder._id);
+          if (!paid && new Date(qrOrder.payment.qr.expiresAt) < now) {
+            await cancelUnpaid(qrOrder._id, { note: 'Auto-cancelled: the payment QR expired' });
+          }
+        } catch (err) {
+          logger.warn(`Watchdog: QR check failed for order ${qrOrder._id}: ${err?.message || err}`);
+        }
+      }
     }
 
     // 4. Removed 1-hour auto-kill limit as per user request to allow infinite dispatch hunt.

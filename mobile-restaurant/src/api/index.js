@@ -261,6 +261,14 @@ export const restaurantAPI = {
   getOrderById: (orderId) => restaurantClient.get(`/food/restaurant/orders/${String(orderId)}`),
   resendDeliveryNotification: (orderId, voipToken = "") => restaurantClient.post(`/food/restaurant/orders/${String(orderId)}/resend-notification`, { voipToken }),
 
+  // Outside orders: phone / walk-in orders the restaurant types in itself (paymentMethod: "cash" | "qr")
+  getOutsideOrderMenu: () => restaurantClient.get("/food/restaurant/outside-orders/menu"),
+  lookupOutsideOrderCustomer: (phone) => restaurantClient.get("/food/restaurant/outside-orders/customer", { params: { phone } }),
+  calculateOutsideOrder: (body) => restaurantClient.post("/food/restaurant/outside-orders/calculate", body),
+  createOutsideOrder: (body) => restaurantClient.post("/food/restaurant/outside-orders", body),
+  getOutsideOrderPayment: (orderId) => restaurantClient.get(`/food/restaurant/outside-orders/${orderId}/payment`),
+  cancelOutsideOrderPayment: (orderId) => restaurantClient.post(`/food/restaurant/outside-orders/${orderId}/payment/cancel`),
+
   getAddons: (params = {}) => restaurantClient.get("/food/restaurant/addons", { params: { limit: 100, page: 1, ...params } }),
   addAddon: (body) => restaurantClient.post("/food/restaurant/addons", body ?? {}),
   updateAddon: (id, body) => restaurantClient.patch(`/food/restaurant/addons/${String(id)}`, body ?? {}),
