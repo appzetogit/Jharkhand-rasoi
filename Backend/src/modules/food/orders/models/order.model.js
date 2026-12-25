@@ -318,6 +318,8 @@ const orderSchema = new mongoose.Schema(
         },
         customerName: { type: String, default: '', trim: true },
         customerPhone: { type: String, default: '', trim: true },
+        /** Who typed the order in: the customer (app/web), admin (phone order) or the restaurant (outside order). */
+        placedBy: { type: String, enum: ['customer', 'admin', 'restaurant'], default: 'customer' },
         pricing: {
             type: pricingSchema,
             required: false

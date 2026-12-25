@@ -329,6 +329,32 @@ export async function saveCreatedQr(transactionId, orderId, qr, { actor = null }
   });
 }
 
+/**
+ * Attach a prepaid UPI QR to an unpaid online order. The method stays 'razorpay', so the order keeps
+ * following the online-payment rules (hidden from the restaurant and cancellable until it is paid).
+ */
+export async function savePrepaidQr(orderId, qr, { actor = null } = {}) {
+  return withTransaction(async (session) => {
+    const res = await FoodTransaction.updateOne(
+      { orderId: toObjectId(orderId), status: TX_STATUS.PENDING },
+      {
+        $set: { 'payment.qr': qr, 'gateway.qrUrl': qr.imageUrl, 'gateway.qrExpiresAt': qr.expiresAt },
+        $push: {
+          history: historyEntry('prepaid_qr_created', qr.amount, {
+            note: 'Single-use Razorpay UPI QR created for prepayment',
+            actor,
+            ref: `qr:${qr.qrId}`,
+          }),
+        },
+      },
+      sessionOpts(session),
+    );
+    if (res.modifiedCount === 0) throw new ValidationError('Order payment record is not open');
+    await mirrorToOrder(orderId, { 'payment.qr': qr }, session);
+    return { applied: true };
+  });
+}
+
 // ---------------------------------------------------------------------------------------
 // Refunds (full and partial) and chargebacks
 // ---------------------------------------------------------------------------------------

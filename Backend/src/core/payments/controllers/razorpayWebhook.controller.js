@@ -4,6 +4,7 @@ import { FoodOrder } from '../../../modules/food/orders/models/order.model.js';
 import { FoodTransaction } from '../../../modules/food/orders/models/foodTransaction.model.js';
 import * as financeService from '../../../modules/food/orders/services/finance.service.js';
 import { markCapturedQrPayment } from '../../../modules/food/orders/services/order-payment.service.js';
+import { settlePrepaidQrPayment } from '../../../modules/food/orders/services/manualOrder.service.js';
 import { afterOnlinePaymentCaptured } from '../../../modules/food/orders/services/order.service.js';
 import { creditTopupIntent } from '../../../modules/food/user/services/userWallet.service.js';
 import { recordRiderCashDeposit } from '../../../modules/food/delivery/services/deliveryFinance.service.js';
@@ -86,6 +87,11 @@ async function handleCapturedPayment(payment, eventRef) {
     if (markedPaid) {
       logger.info(`Webhook [payment.captured]: verified QR payment ${payment.id} for order ${qrTransaction.orderId}`);
     }
+    return qrTransaction.orderId;
+  }
+  // Prepaid QR of a phone / outside order
+  if (qrTransaction?.payment?.qr?.qrId && !payment.order_id) {
+    await settlePrepaidQrPayment(qrTransaction.orderId, payment, 'webhook');
     return qrTransaction.orderId;
   }
 
@@ -236,6 +242,12 @@ export const handleRazorpayWebhook = async (req, res) => {
     let orderId = null;
     if (event === 'payment.captured') {
       orderId = await handleCapturedPayment(payload?.payment?.entity, `webhook:${fingerprint}`);
+    } else if (event === 'qr_code.credited') {
+      const payment = payload?.payment?.entity;
+      orderId = await handleCapturedPayment(
+        payment && { ...payment, qr_code_id: payload?.qr_code?.entity?.id || payment.qr_code_id },
+        `webhook:${fingerprint}`,
+      );
     } else if (event === 'payment.failed') {
       orderId = await handleFailedPayment(payload?.payment?.entity);
     } else if (event === 'refund.processed') {

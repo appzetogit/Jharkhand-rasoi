@@ -1089,13 +1089,16 @@ export default function OrdersPage({ statusKey = "all" }) {
         onConfirm={handleRefundConfirm}
         isProcessing={processingRefund !== null}
       />
-      <CreateManualOrderModal
-        isOpen={createPhoneOrderModalOpen}
-        onClose={() => setCreatePhoneOrderModalOpen(false)}
-        onOrderCreated={(newOrder) => {
-          fetchOrders({ silent: false, withRingCheck: false })
-        }}
-      />
+      {/* Mounted only while open, so every order starts with an empty form */}
+      {createPhoneOrderModalOpen && (
+        <CreateManualOrderModal
+          isOpen
+          onClose={() => setCreatePhoneOrderModalOpen(false)}
+          onOrderCreated={() => {
+            fetchOrders({ silent: true, withRingCheck: false })
+          }}
+        />
+      )}
       <AssignDeliveryModal
         isOpen={assignDeliveryModalOpen}
         onClose={() => {
