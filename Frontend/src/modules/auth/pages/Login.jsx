@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Link, useNavigate } from "react-router-dom"
+import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { Phone, Loader2, X, User, Pencil, ArrowRight } from "lucide-react"
 import { toast } from "sonner"
 import { authAPI, userAPI } from "@food/api"
@@ -15,6 +15,9 @@ import { Button } from "@food/components/ui/button"
 import { Input } from "@food/components/ui/input"
 import { Label } from "@food/components/ui/label"
 import { useCompanyName } from "@food/hooks/useCompanyName"
+
+// Kept for the browser tab so the referral survives a refresh or browsing before signing up
+const REFERRAL_KEY = "user_referral_code"
 
 export default function UnifiedOTPFastLogin() {
   const RESEND_COOLDOWN_SECONDS = 59
@@ -41,7 +44,13 @@ export default function UnifiedOTPFastLogin() {
   const [deletedAccountData, setDeletedAccountData] = useState(null)
   const [blockTimer, setBlockTimer] = useState(0)
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const submitting = useRef(false)
+
+  useEffect(() => {
+    const ref = String(searchParams.get("ref") || "").trim()
+    if (/^[a-f0-9]{24}$/i.test(ref)) sessionStorage.setItem(REFERRAL_KEY, ref)
+  }, [searchParams])
 
   // iOS only opens the soft-keyboard from a focus() that happens *inside* a
   // user gesture. This hidden input is focused synchronously on the "Log in"
@@ -281,7 +290,7 @@ export default function UnifiedOTPFastLogin() {
         null,
         "user",
         null,
-        null,
+        sessionStorage.getItem(REFERRAL_KEY),
         fcmToken,
         platform,
         null,
@@ -323,6 +332,7 @@ export default function UnifiedOTPFastLogin() {
       }
 
       setAuthData("user", accessToken, user, refreshToken)
+      sessionStorage.removeItem(REFERRAL_KEY)
 
       // If user has no name, show name modal instead of immediate navigation
       if (!user.name || user.name.trim() === "") {
@@ -402,7 +412,7 @@ export default function UnifiedOTPFastLogin() {
           null,
           "user",
           null,
-          null,
+          sessionStorage.getItem(REFERRAL_KEY),
           pendingVerify.fcmToken,
           pendingVerify.platform,
           null, // _token
@@ -414,6 +424,7 @@ export default function UnifiedOTPFastLogin() {
         const user = data.user
 
         setAuthData("user", accessToken, user, refreshToken)
+        sessionStorage.removeItem(REFERRAL_KEY)
         setPendingVerify(null)
         clearSessionData()
         setShowNameModal(false)

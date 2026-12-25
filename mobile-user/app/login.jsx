@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { View, StyleSheet, TextInput, Pressable, Image, KeyboardAvoidingView, Platform, ScrollView, BackHandler, Dimensions } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import Svg, { Defs, LinearGradient, Stop, Path } from "react-native-svg";
-import { Pencil, User, X, Phone, ArrowRight } from "lucide-react-native";
+import { Pencil, User, X, Phone, ArrowRight, Gift } from "lucide-react-native";
 import Txt from "../src/components/ui/Txt";
 import BottomSheet from "../src/components/ui/BottomSheet";
 import Spinner from "../src/components/ui/Spinner";
@@ -43,6 +43,9 @@ const isBlockedMsg = (msg) => {
   return l.includes("blocked") || l.includes("too many attempts") || l.includes("try again after");
 };
 
+/** Accepts a bare referral code, the invite link, or the whole pasted invite message. */
+const extractReferralCode = (text) => String(text || "").match(/(?:^|[^a-f0-9])([a-f0-9]{24})(?![a-f0-9])/i)?.[1] || "";
+
 export default function LoginScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
@@ -57,6 +60,7 @@ export default function LoginScreen() {
   const [resendTimer, setResendTimer] = useState(0);
   const [showNameModal, setShowNameModal] = useState(false);
   const [newName, setNewName] = useState("");
+  const [referralInput, setReferralInput] = useState("");
   const [isUpdatingName, setIsUpdatingName] = useState(false);
   const [tempAuth, setTempAuth] = useState(null);
   const [pendingVerify, setPendingVerify] = useState(null);
@@ -76,6 +80,7 @@ export default function LoginScreen() {
       if (parsed.step) setStep(parsed.step);
       if (parsed.showNameModal !== undefined) setShowNameModal(parsed.showNameModal);
       if (parsed.newName) setNewName(parsed.newName);
+      if (parsed.referralInput) setReferralInput(parsed.referralInput);
       if (parsed.tempAuth) setTempAuth(parsed.tempAuth);
       if (parsed.pendingVerify) setPendingVerify(parsed.pendingVerify);
       if (parsed.showRestorePopup !== undefined) setShowRestorePopup(parsed.showRestorePopup);
@@ -102,6 +107,7 @@ export default function LoginScreen() {
         step,
         showNameModal,
         newName,
+        referralInput,
         tempAuth,
         pendingVerify,
         showRestorePopup,
@@ -110,7 +116,7 @@ export default function LoginScreen() {
       }),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phoneNumber, step, showNameModal, newName, tempAuth, pendingVerify, showRestorePopup, resendTimer === 0, blockTimer === 0]);
+  }, [phoneNumber, step, showNameModal, newName, referralInput, tempAuth, pendingVerify, showRestorePopup, resendTimer === 0, blockTimer === 0]);
 
   const clearSessionData = () => sessionStore.removeItem(SESSION_KEY);
   const normalizedPhone = () => {
@@ -274,10 +280,15 @@ export default function LoginScreen() {
       toast.error("Please enter your name");
       return;
     }
+    const referralCode = extractReferralCode(referralInput);
+    if (pendingVerify && referralInput.trim() && !referralCode) {
+      toast.error("Invalid referral code. Paste the invite link or leave it empty.");
+      return;
+    }
     try {
       setIsUpdatingName(true);
       if (pendingVerify) {
-        const response = await authAPI.verifyOTP(pendingVerify.phone, pendingVerify.otp, "login", newName.trim(), null, "user", null, null, pendingVerify.fcmToken, pendingVerify.platform, null, pendingVerify.confirmAction);
+        const response = await authAPI.verifyOTP(pendingVerify.phone, pendingVerify.otp, "login", newName.trim(), null, "user", null, referralCode || null, pendingVerify.fcmToken, pendingVerify.platform, null, pendingVerify.confirmAction);
         const data = response?.data?.data || response?.data || {};
         setAuthData(data.accessToken, data.user, data.refreshToken || null);
         setPendingVerify(null);
@@ -586,6 +597,17 @@ export default function LoginScreen() {
               <TextInput value={newName} onChangeText={(t) => setNewName(t.replace(/[^a-zA-Z\s]/g, ""))} placeholder="Enter your name" placeholderTextColor={palette.gray400} style={styles.nameInput} autoFocus returnKeyType="done" onSubmitEditing={handleNameSubmit} />
             </View>
           </View>
+          {pendingVerify ? (
+            <View>
+              <Txt weight={600} style={{ fontSize: 13, color: palette.gray700, marginBottom: 8 }}>
+                Referral Code (Optional)
+              </Txt>
+              <View style={styles.nameInputWrap}>
+                <Gift size={20} color={palette.gray400} />
+                <TextInput value={referralInput} onChangeText={setReferralInput} placeholder="Paste invite link or code" placeholderTextColor={palette.gray400} style={styles.nameInput} autoCapitalize="none" autoCorrect={false} returnKeyType="done" onSubmitEditing={handleNameSubmit} />
+              </View>
+            </View>
+          ) : null}
           <View style={{ gap: 10 }}>
             <Pressable onPress={handleNameSubmit} disabled={isUpdatingName} style={({ pressed }) => [styles.primaryBtn, { borderRadius: 16, height: 48 }, pressed && { transform: [{ scale: 0.98 }] }]}>
               {isUpdatingName ? <Spinner color={palette.black} /> : <Txt weight={700} style={{ color: palette.black, fontSize: 15 }}>Complete Profile</Txt>}
