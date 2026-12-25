@@ -238,6 +238,14 @@ router.post('/combos', authMiddleware, requireRestaurant, createComboController)
 router.patch('/combos/:id', authMiddleware, requireRestaurant, updateComboController);
 router.delete('/combos/:id', authMiddleware, requireRestaurant, deleteComboController);
 
+// Outside orders: phone / walk-in orders the restaurant types in itself
+router.get('/outside-orders/menu', authMiddleware, requireRestaurant, orderController.getOutsideOrderMenuController);
+router.get('/outside-orders/customer', authMiddleware, requireRestaurant, orderController.lookupOutsideOrderCustomerController);
+router.post('/outside-orders/calculate', authMiddleware, requireRestaurant, orderController.calculateOutsideOrderController);
+router.post('/outside-orders', authMiddleware, requireRestaurant, orderController.createOutsideOrderController);
+router.get('/outside-orders/:orderId/payment', authMiddleware, requireRestaurant, orderController.getOutsideOrderPaymentController);
+router.post('/outside-orders/:orderId/payment/cancel', authMiddleware, requireRestaurant, orderController.cancelOutsideOrderPaymentController);
+
 // Orders (restaurant dashboard)
 router.get('/orders', authMiddleware, requireRestaurant, orderController.listOrdersRestaurantController);
 router.get('/orders/:orderId', authMiddleware, requireRestaurant, orderController.getOrderByIdRestaurantController);

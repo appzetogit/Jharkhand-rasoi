@@ -1,5 +1,6 @@
 import { sendResponse } from '../../../../utils/response.js';
 import * as orderService from '../services/order.service.js';
+import * as manualOrderService from '../services/manualOrder.service.js';
 import * as foodOrderPaymentService from '../services/foodOrderPayment.service.js';
 import { checkRidersAvailabilityInZone } from '../services/order-dispatch.service.js';
 import { isFranchiseOwnDeliveryActive } from '../../restaurant/services/dedicatedDelivery.service.js';
@@ -528,109 +529,44 @@ export async function lookupCustomerAdminController(req, res, next) {
     }
 }
 
-export async function calculateOrderAdminController(req, res, next) {
+// ----- Orders typed in by staff: admin phone orders and restaurant outside orders -----
+const manualRoute = (message, handler, status = 200) => async (req, res, next) => {
     try {
-        const dto = validateCalculateOrderDto(req.body);
-        const result = await orderService.calculateOrder(null, dto);
-        return sendResponse(res, 200, 'Pricing calculated', result);
+        return sendResponse(res, status, message, await handler(req));
     } catch (err) {
-        console.error('calculateOrderAdminController error:', err);
         next(err);
     }
-}
+};
 
-export async function createManualOrderAdminController(req, res, next) {
-    try {
-        const body = req.body || {};
-        const customerName = String(body.customerName || body.address?.fullName || body.address?.name || '').trim();
-        const rawPhone = String(body.customerPhone || body.address?.phone || '').trim();
-        const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+export const getManualOrderMenuAdminController = manualRoute('Menu fetched successfully', (req) =>
+    manualOrderService.getManualOrderMenu(req.params.restaurantId));
+export const calculateOrderAdminController = manualRoute('Pricing calculated', (req) =>
+    manualOrderService.calculateManualOrder(req.body || {}));
+export const createManualOrderAdminController = manualRoute('Phone order placed successfully', (req) =>
+    manualOrderService.createManualOrder(req.body || {}, {
+        restaurantId: req.body?.restaurantId,
+        placedBy: 'admin',
+        actorId: req.user?.userId
+    }), 201);
+export const getManualOrderPaymentAdminController = manualRoute('Payment status fetched', (req) =>
+    manualOrderService.getManualOrderPaymentStatus(req.params.orderId));
+export const cancelManualOrderPaymentAdminController = manualRoute('Payment closed', (req) =>
+    manualOrderService.cancelManualOrderPayment(req.params.orderId));
 
-        if (!customerName) {
-            return res.status(400).json({ success: false, message: 'Customer full name is required' });
-        }
-        if (!cleanPhone || cleanPhone.length !== 10) {
-            return res.status(400).json({ success: false, message: 'Valid 10-digit customer mobile number is required' });
-        }
-        if (!body.restaurantId) {
-            return res.status(400).json({ success: false, message: 'Please select a restaurant' });
-        }
-        if (!Array.isArray(body.items) || body.items.length === 0) {
-            return res.status(400).json({ success: false, message: 'At least one menu item is required' });
-        }
-        if (!body.address?.location?.coordinates || body.address.location.coordinates.length !== 2) {
-            return res.status(400).json({ success: false, message: 'Delivery location coordinates are required' });
-        }
-
-        // Find or create FoodUser
-        let user = await FoodUser.findOne({
-            $or: [
-                { phone: cleanPhone },
-                { phone: `+91${cleanPhone}` },
-                { phone: `91${cleanPhone}` }
-            ]
-        });
-
-        if (!user) {
-            user = await FoodUser.create({
-                name: customerName,
-                phone: cleanPhone,
-                role: 'USER',
-                isPhoneVerified: true,
-                status: 'active'
-            });
-        } else if (customerName && (!user.name || user.name.trim() === 'User' || user.name.trim() === '')) {
-            user.name = customerName;
-            await user.save();
-        }
-
-        // Calculate pricing
-        const pricingDto = {
-            items: body.items,
-            restaurantId: body.restaurantId,
-            deliveryAddress: {
-                location: body.address.location
-            }
-        };
-        const calculated = await orderService.calculateOrder(user._id, pricingDto);
-
-        const orderDto = {
-            restaurantId: body.restaurantId,
-            items: body.items,
-            customerName,
-            customerPhone: cleanPhone,
-            address: {
-                label: body.address.label || 'Home',
-                fullName: customerName,
-                name: customerName,
-                phone: cleanPhone,
-                street: body.address.street || 'Landmark Location',
-                additionalDetails: body.address.additionalDetails || '',
-                city: body.address.city || 'Indore',
-                state: body.address.state || 'Madhya Pradesh',
-                zipCode: body.address.zipCode || '',
-                location: body.address.location
-            },
-            pricing: {
-                subtotal: calculated.subtotal,
-                tax: calculated.tax || 0,
-                packagingFee: calculated.packagingFee || 0,
-                deliveryFee: calculated.deliveryFee || 0,
-                platformFee: calculated.platformFee || 0,
-                discount: calculated.discount || 0,
-                total: calculated.total,
-                currency: 'INR'
-            },
-            paymentMethod: 'cash', // Strictly Cash on Delivery
-            note: body.note ? `[Phone Order] ${body.note}` : '[Phone Order placed by Admin]',
-            restaurantNote: body.restaurantNote || '',
-            sendCutlery: body.sendCutlery !== false
-        };
-
-        const result = await orderService.createOrder(user._id, orderDto);
-        return sendResponse(res, 201, 'Phone order placed successfully', result);
-    } catch (err) {
-        console.error('createManualOrderAdminController error:', err);
-        next(err);
-    }
-}
+// Restaurant: always scoped to the logged-in restaurant, whatever the body says
+export const getOutsideOrderMenuController = manualRoute('Menu fetched successfully', (req) =>
+    manualOrderService.getManualOrderMenu(req.user.userId));
+export const lookupOutsideOrderCustomerController = manualRoute('Customer lookup done', (req) =>
+    manualOrderService.lookupManualOrderCustomer(req.query?.phone, { restaurantId: req.user.userId }));
+export const calculateOutsideOrderController = manualRoute('Pricing calculated', (req) =>
+    manualOrderService.calculateManualOrder({ ...(req.body || {}), restaurantId: req.user.userId }));
+export const createOutsideOrderController = manualRoute('Outside order added successfully', (req) =>
+    manualOrderService.createManualOrder(req.body || {}, {
+        restaurantId: req.user.userId,
+        placedBy: 'restaurant',
+        actorId: req.user.userId
+    }), 201);
+export const getOutsideOrderPaymentController = manualRoute('Payment status fetched', (req) =>
+    manualOrderService.getManualOrderPaymentStatus(req.params.orderId, { restaurantId: req.user.userId }));
+export const cancelOutsideOrderPaymentController = manualRoute('Payment closed', (req) =>
+    manualOrderService.cancelManualOrderPayment(req.params.orderId, { restaurantId: req.user.userId }));
