@@ -163,6 +163,7 @@ export default function HomeScreen() {
   const onPolyline = useCallback(
     (enc) => {
       polylineRef.current = enc;
+      if (!enc) return; // target changed: stop sending the previous leg's route
       const meta = activeMeta();
       const c = useDeliveryStore.getState().riderLocation;
       if (meta?.orderId && c) n.emitLocation({ ...meta, lat: c.lat, lng: c.lng, heading: c.heading || 0, polyline: enc, status: useDeliveryStore.getState().tripStatus, eta });

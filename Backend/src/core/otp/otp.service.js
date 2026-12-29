@@ -60,6 +60,43 @@ export const parseIndiaHubResponse = (status, text) => {
     return { ok: true, unverified: true };
 };
 
+/** True when this server sends OTPs through the shared SMS gateway. */
+const isSmsGatewayEnabled = () =>
+    Boolean(String(process.env.SMS_GATEWAY_URL || '').trim() && String(process.env.SMS_GATEWAY_KEY || '').trim());
+
+/**
+ * Sends the OTP through the shared SMS gateway, which holds the SMS India Hub account.
+ * Used because SMS India Hub does not answer this server directly.
+ * Never retried or passed to another provider: after a timeout the SMS may still have been sent.
+ */
+export const sendSmsViaGateway = async (phone, otp) => {
+    const masked = maskPhone(phone);
+    const baseUrl = String(process.env.SMS_GATEWAY_URL).trim().replace(/\/+$/, '');
+
+    let response;
+    try {
+        response = await fetch(`${baseUrl}/v1/send-otp`, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${String(process.env.SMS_GATEWAY_KEY).trim()}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ phone: String(phone), otp: String(otp), type: 'login' }),
+            signal: AbortSignal.timeout(25000)
+        });
+    } catch (error) {
+        logger.error(`[SMS] SMS gateway unreachable for ${masked}: ${error.message}`);
+        throw new ValidationError(SMS_SEND_FAILED_MESSAGE);
+    }
+
+    const answer = await response.json().catch(() => null);
+    if (!response.ok || !answer?.success) {
+        logger.error(`[SMS] SMS gateway rejected OTP for ${masked}: HTTP ${response.status} ${answer?.message || ''}`);
+        throw new ValidationError(SMS_SEND_FAILED_MESSAGE);
+    }
+    logger.info(`[SMS] OTP accepted by SMS gateway for ${masked}`);
+};
+
 /**
  * Sends the OTP via SMS India Hub (cloud.smsindiahub.in).
  * Throws when the SMS was not accepted so caller can report error to user.
@@ -361,7 +398,9 @@ export const createOrUpdateOtp = async (phone) => {
 
     // Dispatch SMS if not static OTP
     if (!useStaticOtp) {
-        if (config.smsHubEnabled) {
+        if (isSmsGatewayEnabled()) {
+            await sendSmsViaGateway(normalizedPhone, otp);
+        } else if (config.smsHubEnabled) {
             await sendSmsViaIndiaHub(phone, otp);
         } else if (config.msg91Enabled) {
             await sendSmsViaMsg91(phone, otp);
