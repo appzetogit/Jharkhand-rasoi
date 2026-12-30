@@ -68,6 +68,8 @@ export default function PushSoundEnableButton() {
   };
 
   if (!shouldShowPrompt) return null;
+  // It would cover the submit button of this form
+  if (location.pathname.endsWith("/restaurant/outside-order")) return null;
 
   const title = permission === "granted" ? "Enable push sound" : "Enable notifications";
   const description =

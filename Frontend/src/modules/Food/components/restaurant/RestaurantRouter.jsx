@@ -12,6 +12,7 @@ const RestaurantNotifications = lazy(() => import("@food/pages/restaurant/Notifi
 const AllOrdersPage = lazy(() => import("@food/pages/restaurant/AllOrdersPage"))
 const OrderDetails = lazy(() => import("@food/pages/restaurant/OrderDetails"))
 const OrdersMain = lazy(() => import("@food/pages/restaurant/OrdersMain"))
+const OutsideOrder = lazy(() => import("@food/pages/restaurant/OutsideOrder"))
 const RestaurantDashboard = lazy(() => import("@food/pages/restaurant/RestaurantDashboard"))
 const RestaurantOnboarding = lazy(() => import("@food/pages/restaurant/Onboarding"))
 const PrivacyPolicyPage = lazy(() => import("@food/pages/restaurant/PrivacyPolicyPage"))
@@ -84,6 +85,7 @@ export default function RestaurantRouter() {
             <Route element={<RestaurantLayout />}>
             <Route path="dashboard" element={<RestaurantDashboard />} />
             <Route path="" element={<OrdersMain />} />
+            <Route path="outside-order" element={<OutsideOrder />} />
             <Route path="orders/all" element={<AllOrdersPage />} />
             <Route path="orders/:id" element={<OrderDetails />} />
             <Route path="notifications" element={<RestaurantNotifications />} />

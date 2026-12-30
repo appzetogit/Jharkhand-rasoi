@@ -13,6 +13,7 @@ const HIDE_BOTTOM_NAV_PATTERNS = [
   "/hub-menu/item",
   "/outlet-timings/",
   "/orders/",
+  "/outside-order",
 ]
 
 export function getRestaurantHeaderOptions(pathname) {

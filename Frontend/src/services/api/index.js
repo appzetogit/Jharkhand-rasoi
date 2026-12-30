@@ -1202,6 +1202,19 @@ export const restaurantAPI = {
     restaurantClient.post(`/food/restaurant/orders/${orderId}/assign-rider`, { riderId }),
   unassignOwnRider: (orderId) =>
     restaurantClient.post(`/food/restaurant/orders/${orderId}/unassign-rider`),
+  // Outside orders: phone / walk-in orders the restaurant types in itself
+  getOutsideOrderMenu: () =>
+    restaurantClient.get("/food/restaurant/outside-orders/menu"),
+  lookupOutsideOrderCustomer: (phone) =>
+    restaurantClient.get("/food/restaurant/outside-orders/customer", { params: { phone } }),
+  calculateOutsideOrder: (body) =>
+    restaurantClient.post("/food/restaurant/outside-orders/calculate", body),
+  createOutsideOrder: (body) =>
+    restaurantClient.post("/food/restaurant/outside-orders", body),
+  getOutsideOrderPayment: (orderId) =>
+    restaurantClient.get(`/food/restaurant/outside-orders/${String(orderId)}/payment`),
+  cancelOutsideOrderPayment: (orderId) =>
+    restaurantClient.post(`/food/restaurant/outside-orders/${String(orderId)}/payment/cancel`),
 };
 
 function stableStringify(value) {
