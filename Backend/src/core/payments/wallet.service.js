@@ -11,7 +11,7 @@ import { fromPaise } from '../../utils/money.js';
 const toPayload = (type, {
     entityId, amount, description,
     category = 'other', orderId, metadata,
-    idempotencyKey, gatewayOrderId, gatewayPaymentId, session
+    idempotencyKey, gatewayOrderId, gatewayPaymentId, session, keepReferral
 }) => ({
     entityId: String(entityId),
     type,
@@ -23,7 +23,8 @@ const toPayload = (type, {
     gatewayOrderId,
     gatewayPaymentId,
     session,
-    metadata
+    metadata,
+    keepReferral
 });
 
 /** Credit a user's wallet. Pass `idempotencyKey` so a retry can never credit twice. */
@@ -41,7 +42,7 @@ export async function getWalletBalance(userId) {
 }
 
 const TYPE_FOR_FRONTEND = (t) => {
-    if (t.category === 'order_refund') return 'refund';
+    if (t.category === 'order_refund' || t.category === 'referral_refund') return 'refund';
     return t.type === 'credit' ? 'addition' : 'deduction';
 };
 
@@ -79,6 +80,8 @@ export async function getUserWalletForFrontend(userId, { limit = 100 } = {}) {
     return {
         balance: fromPaise(wallet?.balancePaise),
         referralEarnings: fromPaise(wallet?.referralEarningsPaise),
+        /** Unspent referral money, included in `balance` */
+        referralBalance: fromPaise(wallet?.referralBalancePaise),
         transactions
     };
 }

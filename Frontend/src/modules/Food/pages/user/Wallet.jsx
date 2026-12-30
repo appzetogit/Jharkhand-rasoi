@@ -203,6 +203,11 @@ export default function Wallet() {
                     <p className="text-lg md:text-xl lg:text-2xl font-semibold text-green-600 dark:text-green-400">
                       {formatAmount(referralEarnings)}
                     </p>
+                    {Number(wallet?.referralMaxUsagePercent) > 0 && Number(wallet?.referralBalance) > 0 && (
+                      <p className="text-gray-600 dark:text-gray-400 text-xs md:text-sm mt-1 max-w-md">
+                        {formatAmount(wallet.referralBalance)} of your balance is referral money. Use it in the cart, up to {wallet.referralMaxUsagePercent}% of each order.
+                      </p>
+                    )}
                   </div>
 
                   <p className="text-gray-500 dark:text-gray-400 text-xs md:text-sm lg:text-base text-center md:text-left max-w-md">

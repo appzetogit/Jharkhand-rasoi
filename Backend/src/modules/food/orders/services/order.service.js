@@ -31,13 +31,16 @@ import { getDrivingDistances } from '../../../../services/googleMaps.service.js'
 import { getFirebaseDB } from '../../../../config/firebase.js';
 import * as foodTransactionService from './foodTransaction.service.js';
 import * as userWalletService from '../../user/services/userWallet.service.js';
+import { resolveReferralForOrder, useReferralForOrder } from '../../user/services/referralUsage.service.js';
 import * as financeService from './finance.service.js';
 import { withTransaction, sessionOpts } from '../../../../utils/dbTransaction.js';
+import { round2 } from '../../../../utils/money.js';
 import { calculateOrderPricing } from './order-pricing.service.js';
 import { applyPaymentModePrices } from './order-item-price.service.js';
 import * as dispatchService from './order-dispatch.service.js';
 import { clearDeliveryOffersForOrder } from './order-dispatch.firebase.js';
 import * as deliveryService from './order-delivery.service.js';
+import { dismissOfferOnCancel, getOfferSecondsLeft, isFranchiseOfferPending, releaseFranchiseOffer } from './franchiseOffer.service.js';
 import { getDeliveryPartnerOrderCapacity } from '../../delivery/services/deliveryMultiOrderSettings.service.js';
 import * as paymentService from './order-payment.service.js';
 import { isFranchiseOwnDeliveryActive } from '../../restaurant/services/dedicatedDelivery.service.js';
@@ -331,6 +334,22 @@ export async function createOrder(userId, dto) {
     normalizedPricing.total = Math.max(0, normalizedPricing.total + diff);
   }
 
+  // Referral money comes off the amount to pay. The limit is a share of the order total, so that
+  // total is worked out here from its parts instead of trusting the one the app sent.
+  const requestedReferral = Number(dto.pricing?.referralUsed) || 0;
+  if (requestedReferral > 0) {
+    const orderTotal = Math.max(
+      0,
+      round2(
+        normalizedPricing.subtotal + normalizedPricing.tax + normalizedPricing.packagingFee +
+          normalizedPricing.deliveryFee + normalizedPricing.platformFee + normalizedPricing.deliveryTip -
+          normalizedPricing.discount,
+      ),
+    );
+    normalizedPricing.referralUsed = await resolveReferralForOrder(userId, orderTotal, requestedReferral);
+    normalizedPricing.total = round2(orderTotal - normalizedPricing.referralUsed);
+  }
+
   const payment = {
     method: paymentMethod,
     status: isCash ? "cod_pending" : isWallet ? "paid" : "created",
@@ -525,6 +544,10 @@ export async function createOrder(userId, dto) {
   await withTransaction(async (session) => {
     try {
       await order.save(sessionOpts(session));
+
+      if (normalizedPricing.referralUsed > 0) {
+        await useReferralForOrder(userId, order._id, normalizedPricing.referralUsed, order.order_id || order._id, { session });
+      }
 
       if (isWallet) {
         await userWalletService.deductWalletBalance(
@@ -769,6 +792,12 @@ export async function processDispatchTimeout(orderId, partnerId, options = {}) {
 }
 
 // ----- User: list, get, cancel -----
+/** Customer view: a franchise rider who has not accepted yet is not their rider. */
+const hidePendingRider = (order) =>
+  isFranchiseOfferPending(order)
+    ? { ...order, dispatch: { ...order.dispatch, status: "unassigned", deliveryPartnerId: null } }
+    : order;
+
 export async function listOrdersUser(userId, query) {
   const { page, limit, skip } = buildPaginationOptions(query);
   const filter = {
@@ -792,7 +821,7 @@ export async function listOrdersUser(userId, query) {
     FoodOrder.countDocuments(filter),
   ]);
   return buildPaginatedResult({
-    docs: docs.map((doc) => normalizeOrderForClient(doc)),
+    docs: docs.map((doc) => normalizeOrderForClient(hidePendingRider(doc))),
     total,
     page,
     limit,
@@ -854,13 +883,14 @@ export async function getOrderById(
     if (order.dispatch?.deliveryPartnerId && typeof order.dispatch.deliveryPartnerId === 'object') {
       sanitized.deliveryPartner = order.dispatch.deliveryPartnerId;
     }
+    if (deliveryPartnerId) sanitized.offerSecondsLeft = getOfferSecondsLeft(order, deliveryPartnerId);
     return sanitized;
   }
 
   if (userId) {
     const drop = order.deliveryVerification?.dropOtp || {};
     const secret = String(order.deliveryOtp || "").trim();
-    const out = normalizeOrderForClient(order);
+    const out = normalizeOrderForClient(hidePendingRider(order));
     delete out.deliveryOtp;
     out.deliveryVerification = {
       ...(order.deliveryVerification || {}),
@@ -931,6 +961,10 @@ export async function recoverStuckOrders() {
     if (stuckAssigned.length > 0) {
       logger.info(`Watchdog: Healing ${stuckAssigned.length} stuck assigned orders.`);
       for (const order of stuckAssigned) {
+        if (isFranchiseOfferPending(order)) {
+          await releaseFranchiseOffer(order._id, order.dispatch.deliveryPartnerId, { outcome: 'timeout', assignedAt: order.dispatch.assignedAt });
+          continue;
+        }
         order.dispatch.status = 'unassigned';
         order.dispatch.deliveryPartnerId = null;
         await order.save();
@@ -1050,18 +1084,22 @@ export async function resyncState(userId, role) {
   if (role === "DELIVERY_PARTNER") {
     const activeOrder = await FoodOrder.findOne({
       "dispatch.deliveryPartnerId": new mongoose.Types.ObjectId(userId),
-      "dispatch.status": { $in: ["assigned", "accepted"] },
+      "dispatch.status": "accepted",
       orderStatus: {
-        $nin: ["delivered", "cancelled_by_user", "cancelled_by_restaurant"],
+        $nin: ["delivered", "cancelled_by_user", "cancelled_by_restaurant", "cancelled_by_admin", "dead"],
       },
     })
       .populate("restaurantId")
       .lean();
 
     const pendingOfferDocs = await FoodOrder.find({
-      "dispatch.status": "unassigned",
       orderStatus: { $in: ["confirmed", "preparing", "ready_for_pickup"] },
       "dispatch.offeredTo.partnerId": new mongoose.Types.ObjectId(userId),
+      $or: [
+        { "dispatch.status": "unassigned" },
+        // offered by the rider's own outlet, waiting for them to accept
+        { "dispatch.status": "assigned", "dispatch.deliveryPartnerId": new mongoose.Types.ObjectId(userId) },
+      ],
     })
       .populate("restaurantId")
       .sort({ createdAt: -1 })
@@ -1102,7 +1140,11 @@ export async function resyncState(userId, role) {
         continue;
       }
 
-      pendingOffers.push(buildDeliverySocketPayload(doc, doc.restaurantId));
+      pendingOffers.push({
+        ...buildDeliverySocketPayload(doc, doc.restaurantId),
+        offeredAt,
+        offerSecondsLeft: getOfferSecondsLeft(doc, userId),
+      });
       logger.info(`[DeliveryPopupServer] resync include order=${doc.order_id || doc._id} rider=${userId} offerAgeMs=${offerAgeMs}`);
     }
 
@@ -1209,6 +1251,7 @@ export async function cancelOrder(orderId, userId, reason, refundDestination = "
       const assignedRiderId = order.dispatch?.deliveryPartnerId;
       if (assignedRiderId) {
           io.to(rooms.delivery(assignedRiderId)).emit("order_status_update", payload);
+          dismissOfferOnCancel(order);
       } else if (Array.isArray(order.dispatch?.offeredTo)) {
           // If cancelled before a rider accepts it, dismiss the popup for everyone it was offered to
           const claimedPayload = {
@@ -1513,6 +1556,7 @@ export async function updateOrderStatusRestaurant(
           const riderRoom = rooms.delivery(assignedRiderId);
           console.log(`[DEBUG] Emitting order_status_update to rider room: ${riderRoom}`);
           io.to(riderRoom).emit("order_status_update", payload);
+          if (String(orderStatus).includes('cancel')) dismissOfferOnCancel(order);
       } else if (String(orderStatus).includes('cancel') && Array.isArray(order.dispatch?.offeredTo)) {
           // If order is cancelled BEFORE a rider accepts it, dismiss the popup for everyone it was offered to
           const claimedPayload = {
@@ -2071,6 +2115,7 @@ export async function updateOrderStatusAdmin(orderId, adminId, orderStatus, note
       io.to(rooms.user(order.userId)).emit("order_status_update", payload);
       if (order.dispatch?.deliveryPartnerId) {
           io.to(rooms.delivery(order.dispatch.deliveryPartnerId)).emit("order_status_update", payload);
+          if (String(orderStatus).includes('cancel') || orderStatus === 'dead') dismissOfferOnCancel(order);
       } else if (String(orderStatus).includes('cancel') && Array.isArray(order.dispatch?.offeredTo)) {
         const claimedPayload = {
           orderId: order._id.toString(),
@@ -2102,7 +2147,8 @@ export async function updateOrderStatusAdmin(orderId, adminId, orderStatus, note
         const currentDispatchStatus = order.dispatch?.status;
         const isAlreadyAccepted = currentDispatchStatus === 'accepted' && order.dispatch?.acceptedAt;
         
-        if (!isAlreadyAccepted) {
+        // Franchise-own orders are assigned by hand: a reset would silently drop a rider's pending offer
+        if (!isAlreadyAccepted && order.dispatch?.mode !== 'franchise_own') {
           await dispatchService.resetDispatchForFreshHunt(order._id);
           await dispatchService.tryAutoAssign(order._id, { attempt: 1 });
           order = await FoodOrder.findById(order._id);

@@ -110,6 +110,7 @@ function CartScreen() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("cash");
   const [showPaymentSheet, setShowPaymentSheet] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
+  const [useReferral, setUseReferral] = useState(false);
   const [onlinePaymentOnly, setOnlinePaymentOnly] = useState(false);
   const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(true);
   const [maxCodAmount, setMaxCodAmount] = useState(0);
@@ -458,6 +459,7 @@ function CartScreen() {
           couponCode: appliedCoupon?.code || couponCode || undefined,
           paymentMethod: selectedPaymentMethod,
           deliveryTip: deliveryTip || 0,
+          useReferral,
         });
         if (cancelled) return;
         if (r?.data?.success && r?.data?.data?.pricing) {
@@ -486,13 +488,13 @@ function CartScreen() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, defaultAddress, appliedCoupon, couponCode, restaurantId, selectedPaymentMethod, deliveryTip, refreshTick]);
+  }, [cart, defaultAddress, appliedCoupon, couponCode, restaurantId, selectedPaymentMethod, deliveryTip, useReferral, refreshTick]);
 
   const refreshWallet = () =>
     userAPI
       .getWallet()
       .then((r) => {
-        if (r?.data?.success && r?.data?.data?.wallet) setWalletBalance(r.data.data.wallet.balance || 0);
+        if (r?.data?.success && r?.data?.data?.wallet) setWalletBalance(r.data.data.wallet.spendableBalance ?? (r.data.data.wallet.balance || 0));
       })
       .catch(() => setWalletBalance(0));
   useEffect(() => {
@@ -598,7 +600,11 @@ function CartScreen() {
   const discount = num(pricing?.discount) || couponDiscount;
   const totalBeforeDiscount = subtotal + deliveryFee + platformFee + packagingFee + gstCharges + (Number(deliveryTip) || 0);
   const total = pricing?.total != null ? num(pricing.total) + (pricing.deliveryTip != null ? 0 : Number(deliveryTip) || 0) : Math.max(0, totalBeforeDiscount - discount);
-  const savings = num(pricing?.savings ?? Math.max(0, totalBeforeDiscount - total));
+  // Referral money: limit, balance and amount all come from the server
+  const referral = pricing?.referral || null;
+  const referralUsed = num(pricing?.referralUsed);
+  const showReferral = num(referral?.maxUsagePercent) > 0 && num(referral?.balance) > 0;
+  const savings = num(pricing?.savings ?? Math.max(0, totalBeforeDiscount - total - referralUsed));
   const isCodHidden = onlinePaymentOnly || (maxCodAmount > 0 && total > maxCodAmount) || userProfile?.codEnabled === false;
   const isOnlineHidden = !onlinePaymentEnabled;
   useEffect(() => {
@@ -626,9 +632,9 @@ function CartScreen() {
       }
     });
     const withGst = totalPlatformPrice + totalPlatformGst;
-    const totalSavings = Math.max(0, withGst - total);
+    const totalSavings = Math.max(0, withGst - total - referralUsed);
     return { hasPlatformPricing: has, totalPlatformPrice, totalPlatformGst, totalPlatformPriceWithGst: withGst, totalSavings, savingsPercentage: withGst > 0 ? ((totalSavings / withGst) * 100).toFixed(1) : 0, items };
-  }, [cart, total]);
+  }, [cart, total, referralUsed]);
 
   const selectedPaymentLabel = selectedPaymentMethod === "wallet" ? "Wallet" : selectedPaymentMethod === "razorpay" ? "Online Payment" : "Cash on Delivery";
   const restaurantName = restaurantData?.name || cart[0]?.restaurant || "Restaurant";
@@ -674,6 +680,7 @@ function CartScreen() {
       couponCode: code,
       paymentMethod: selectedPaymentMethod,
       deliveryTip: deliveryTip || 0,
+      useReferral,
     });
     return r?.data?.data?.pricing;
   };
@@ -877,7 +884,7 @@ function CartScreen() {
         finishSuccess(order);
         clearNote();
         setIsPlacingOrder(false);
-        if (selectedPaymentMethod === "wallet") refreshWallet();
+        if (selectedPaymentMethod === "wallet" || referralUsed > 0) refreshWallet();
         return undefined;
       }
       if (!razorpay || !razorpay.orderId || !razorpay.key) throw new Error(razorpay ? "Razorpay payment gateway is not configured. Please contact support." : "Failed to initialize payment");
@@ -942,6 +949,8 @@ function CartScreen() {
       else if (error.message) msg = error.message;
       const busy = msg?.toLowerCase?.().includes("all riders are busy") || error?.response?.data?.code === "NO_RIDERS_AVAILABLE" || ["all_riders_busy", "no_online_riders"].includes(error?.response?.data?.data?.reason);
       toast.error(busy ? "All riders are busy, kindly try after some time" : msg);
+      // Limit or balance changed since the cart was priced: show the new amount
+      if (referralUsed > 0 && error?.response) setRefreshTick((t) => t + 1);
       setIsPlacingOrder(false);
     }
     return undefined;
@@ -1187,6 +1196,32 @@ function CartScreen() {
                 </View>
               )}
             </View>
+
+            {/* Referral money */}
+            {showReferral ? (
+              <Pressable
+                onPress={() => setUseReferral((v) => !v)}
+                disabled={num(referral.usable) <= 0}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: useReferral, disabled: num(referral.usable) <= 0 }}
+                style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}
+              >
+                <Wallet size={20} color={palette.green600} />
+                <View style={{ flex: 1 }}>
+                  <Txt weight={600} style={{ fontSize: 14, color: palette.gray800 }}>
+                    {referralUsed > 0 ? `${R}${referralUsed} referral money applied` : num(referral.usable) > 0 ? `Use ${R}${referral.usable} referral money` : "Referral money"}
+                  </Txt>
+                  <Txt weight={400} style={{ fontSize: 12, color: palette.gray500, marginTop: 2 }}>
+                    {num(referral.usable) > 0 ? `Balance ${R}${referral.balance} • Up to ${referral.maxUsagePercent}% of each order` : `Balance ${R}${referral.balance} • Add more items to use it (up to ${referral.maxUsagePercent}% of the order)`}
+                  </Txt>
+                </View>
+                {num(referral.usable) > 0 ? (
+                  <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: "center", justifyContent: "center", borderColor: useReferral ? palette.green600 : palette.gray300, backgroundColor: useReferral ? palette.green600 : palette.white }}>
+                    {useReferral ? <Check size={14} color={palette.white} strokeWidth={3.5} /> : null}
+                  </View>
+                ) : null}
+              </Pressable>
+            ) : null}
 
             {/* Delivery time / schedule */}
             <View style={[styles.card, { paddingVertical: 20 }]}>
@@ -1488,6 +1523,7 @@ function CartScreen() {
                     <Txt weight={500} style={{ fontSize: 14, color: palette.gray800 }}>{R}{gstCharges.toFixed(2)}</Txt>
                   </View>
                   {couponDiscount > 0 ? <BillRow label="Coupon Discount" value={`-${R}${couponDiscount.toFixed(2)}`} labelColor={palette.amber600} valueColor={palette.amber600} /> : null}
+                  {referralUsed > 0 ? <BillRow label="Referral Money Used" value={`-${R}${referralUsed.toFixed(2)}`} labelColor={palette.green600} valueColor={palette.green600} /> : null}
                   {platformPricingSavings.hasPlatformPricing ? (
                     <View style={styles.platformBox}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>

@@ -67,7 +67,7 @@ export function getTripStatusForOrder(order) {
 
 export function useOffers() {
   const { acceptOrder } = useOrderManager();
-  const { clearNewOrder } = useDeliveryNotifications();
+  const { clearNewOrder, silenceOffer } = useDeliveryNotifications();
 
   const syncSelectionAfterQueueChange = useCallback((nextQueue) => {
     useDeliveryStore.actions.setSelectedIncomingId((cur) => {
@@ -88,6 +88,8 @@ export function useOffers() {
       syncSelectionAfterQueueChange(next);
       if (notify && wasVisible) {
         if (claimedRef?.claimedBy === "cancelled") toast.error("Order was cancelled.", { duration: 4000 });
+        else if (claimedRef?.claimedBy === "offer_expired") toast.info("Time to accept is over. Your outlet will assign again.", { duration: 4000 });
+        else if (claimedRef?.claimedBy === "unassigned_by_restaurant") toast.info("Your outlet took this order back.", { duration: 4000 });
         else toast.info("Order was taken by another delivery partner.", { duration: 4000 });
       } else if (notify && wasQueued) toast.info("One of your queued orders was taken.", { duration: 3000 });
       clearNewOrder();
@@ -107,23 +109,25 @@ export function useOffers() {
   const handleAcceptOffer = useCallback(
     async (order) => {
       const target = normalizeIncomingOrder(order);
+      silenceOffer(target);
       try {
         await acceptOrder(target);
         removeClaimedOrderFromQueue(target, { notify: false });
         await refreshAcceptedOrders().catch(() => {});
       } catch (err) {
         const msg = String(err?.response?.data?.message || err?.message || "").toLowerCase();
-        if (msg.includes("already accepted") || msg.includes("another partner") || err?.response?.status === 403) removeClaimedOrderFromQueue(target, { notify: false });
+        if (msg.includes("already accepted") || msg.includes("another partner") || msg.includes("no longer available") || msg.includes("was cancelled") || err?.response?.status === 403) removeClaimedOrderFromQueue(target, { notify: false });
         throw err;
       }
     },
-    [acceptOrder, refreshAcceptedOrders, removeClaimedOrderFromQueue],
+    [acceptOrder, refreshAcceptedOrders, removeClaimedOrderFromQueue, silenceOffer],
   );
 
   const handlePassOffer = useCallback(
     async (order) => {
       const id = getOrderMongoId(order) || getOrderAcceptId(order);
       if (!id) return;
+      silenceOffer(order);
       try {
         await deliveryAPI.passOrder(id);
         toast.success("Order passed");
@@ -133,7 +137,7 @@ export function useOffers() {
         removeClaimedOrderFromQueue(order, { notify: false });
       }
     },
-    [removeClaimedOrderFromQueue],
+    [removeClaimedOrderFromQueue, silenceOffer],
   );
 
   const openAcceptedOrder = useCallback((order) => {

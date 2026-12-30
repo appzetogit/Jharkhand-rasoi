@@ -83,6 +83,7 @@ function transform(order) {
     billing: { itemSubtotal, taxes, packagingFee, deliveryFee, platformFee, discount, total, paymentStatus, restaurantCommission, gstOnItem, gstOnCommission, paymentGatewayFee, tcs, restaurantGets, deliveryDistance },
     deliveryPartner: partner,
     isFranchiseDelivery: order.dispatch?.mode === "franchise_own",
+    waitingForRider: order.dispatch?.mode === "franchise_own" && order.dispatch?.status === "assigned",
     routeUrl: getDeliveryRouteUrl(order),
     reason: order.cancellationReason || "",
     restaurantNote: order.restaurantNote || "",
@@ -190,7 +191,7 @@ export default function OrderDetailsScreen() {
     setRiderBusy(rider._id);
     try {
       await restaurantAPI.assignOwnRider(order.mongoId || order.id, rider._id);
-      toast.success(`Order assigned to ${rider.name}`);
+      toast.success(`Sent to ${rider.name}. Waiting for them to accept.`);
       setShowRiders(false);
       load();
     } catch (e) {
@@ -317,7 +318,9 @@ export default function OrderDetailsScreen() {
             }>
             <Txt style={{ fontSize: 12, color: palette.gray600 }}>
               {assignedRiderId
-                ? `Assigned to ${order.deliveryPartner.name || "your rider"}.`
+                ? order.waitingForRider
+                  ? `Waiting for ${order.deliveryPartner.name || "your rider"} to accept. You will be told if they do not.`
+                  : `Accepted by ${order.deliveryPartner.name || "your rider"}.`
                 : "No rider yet. Assign one of your own delivery boys."}
             </Txt>
             {showRiders ? (
@@ -333,9 +336,9 @@ export default function OrderDetailsScreen() {
                     return (
                       <Pressable
                         key={r._id}
-                        disabled={Boolean(riderBusy) || isCurrent}
+                        disabled={Boolean(riderBusy) || isCurrent || !isOnline}
                         onPress={() => assignRider(r)}
-                        style={[styles.riderRow, isCurrent && { borderColor: "#a855f7", backgroundColor: "#faf5ff" }]}>
+                        style={[styles.riderRow, isCurrent && { borderColor: "#a855f7", backgroundColor: "#faf5ff" }, !isOnline && !isCurrent && { opacity: 0.5 }]}>
                         <View style={{ flex: 1 }}>
                           <Txt weight={700} style={{ fontSize: 13, color: palette.gray900 }}>{r.name}</Txt>
                           <Txt style={{ fontSize: 11, color: palette.gray500 }}>{r.phone}{r.vehicleNumber ? ` • ${r.vehicleNumber}` : ""}</Txt>
@@ -343,7 +346,7 @@ export default function OrderDetailsScreen() {
                         <View style={{ alignItems: "flex-end" }}>
                           <Txt weight={700} style={{ fontSize: 11, color: isOnline ? palette.green700 : palette.gray500 }}>{isOnline ? "Online" : "Offline"}</Txt>
                           <Txt style={{ fontSize: 10, color: palette.gray500 }}>
-                            {isCurrent ? "Assigned" : riderBusy === r._id ? "Assigning..." : r.activeOrders > 0 ? `${r.activeOrders} active` : "Free"}
+                            {isCurrent ? (order.waitingForRider ? "Waiting" : "Assigned") : !isOnline ? "Must go online" : riderBusy === r._id ? "Assigning..." : r.activeOrders > 0 ? `${r.activeOrders} active` : "Free"}
                           </Txt>
                         </View>
                       </Pressable>
@@ -363,7 +366,7 @@ export default function OrderDetailsScreen() {
         ) : null}
 
         {order.deliveryPartner ? (
-          <Section title="Delivery boy details">
+          <Section title={order.waitingForRider ? "Delivery boy (not accepted yet)" : "Delivery boy details"}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
               <View style={[styles.avatar, { backgroundColor: palette.blue600 }]}><Bike size={18} color={palette.white} /></View>
               <View style={{ flex: 1 }}>

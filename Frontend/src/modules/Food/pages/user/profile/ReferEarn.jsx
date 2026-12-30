@@ -35,6 +35,8 @@ export default function ReferEarn() {
     referralCount: 0,
     totalReferralEarnings: 0,
     rewardAmount: 0,
+    availableReferralBalance: 0,
+    maxUsagePercent: 0,
     totalInvited: 0,
     creditedCount: 0,
     pendingCount: 0,
@@ -55,6 +57,8 @@ export default function ReferEarn() {
             referralCount: Number(nextStats.referralCount) || 0,
             totalReferralEarnings: Number(nextStats.totalReferralEarnings) || 0,
             rewardAmount: Number(nextStats.rewardAmount) || 0,
+            availableReferralBalance: Number(nextStats.availableReferralBalance) || 0,
+            maxUsagePercent: Number(nextStats.maxUsagePercent) || 0,
             totalInvited: Number(nextStats.totalInvited) || 0,
             creditedCount: Number(nextStats.creditedCount) || 0,
             pendingCount: Number(nextStats.pendingCount) || 0,
@@ -146,6 +150,16 @@ export default function ReferEarn() {
                 </p>
               </div>
             </div>
+            {stats.maxUsagePercent > 0 && (
+              <div className="mt-2 rounded-xl bg-green-50 dark:bg-green-900/20 p-3">
+                <p className="text-sm font-semibold text-green-700 dark:text-green-300">
+                  {"\u20B9"}{stats.availableReferralBalance} available to use
+                </p>
+                <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                  Pay up to {stats.maxUsagePercent}% of each order with it. For example, {"\u20B9"}{Math.floor(5 * stats.maxUsagePercent)} on a {"\u20B9"}500 order. Choose it in your cart.
+                </p>
+              </div>
+            )}
             <Button
               type="button"
               onClick={handleShare}

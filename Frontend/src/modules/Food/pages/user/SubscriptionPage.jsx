@@ -123,7 +123,7 @@ export default function SubscriptionPage() {
 
       if (walletRes.status === "fulfilled") {
         const wData = walletRes.value?.data?.data?.wallet || walletRes.value?.data?.wallet;
-        setWalletBalance(Number(wData?.balance) || 0);
+        setWalletBalance(Number(wData?.spendableBalance ?? wData?.balance) || 0);
       }
     } catch (err) {
       console.error(err);

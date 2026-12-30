@@ -979,6 +979,12 @@ Order again from this restaurant in the ${companyName} app.`
                         <span className="text-green-600 font-medium">-{"\u20B9"}{order.pricing.discount.toFixed(2)}</span>
                       </div>
                     )}
+                    {order.pricing?.referralUsed > 0 && (
+                      <div className="flex justify-between text-[11px] sm:text-xs">
+                        <span className="text-green-600">Referral Money Used</span>
+                        <span className="text-green-600 font-medium">-{"\u20B9"}{Number(order.pricing.referralUsed).toFixed(2)}</span>
+                      </div>
+                    )}
                     {order.pricing?.couponCode && (
                       <div className="hidden sm:flex justify-between text-xs">
                         <span className="text-gray-600">Coupon</span>

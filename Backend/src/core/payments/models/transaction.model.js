@@ -70,6 +70,8 @@ const transactionSchema = new mongoose.Schema(
                 'wallet_topup',
                 'wallet_debit',
                 'referral_reward',
+                'referral_used',
+                'referral_refund',
                 'admin_topup',
                 'adjustment',
                 'other'

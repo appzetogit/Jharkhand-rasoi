@@ -80,6 +80,8 @@ const pricingSchema = new mongoose.Schema(
         paymentGatewayFee: { type: Number, default: 0, min: 0 },
         tcs: { type: Number, default: 0, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
+        /** Referral money used on this order. Already taken off `total`. */
+        referralUsed: { type: Number, default: 0, min: 0 },
         total: { type: Number, required: true, min: 0 },
         currency: { type: String, default: 'INR' }
     },

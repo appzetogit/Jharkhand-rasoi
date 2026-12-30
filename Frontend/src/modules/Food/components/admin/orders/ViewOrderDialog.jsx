@@ -516,6 +516,12 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onAssignD
                   <span className="font-medium text-slate-900">₹{order.vatTax.toFixed(2)}</span>
                 </div>
               )}
+              {Number(pricing.referralUsed) > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-600">Referral Money Used</span>
+                  <span className="font-medium text-emerald-600">-₹{Number(pricing.referralUsed).toFixed(2)}</span>
+                </div>
+              )}
               <div className="pt-2 border-t border-slate-200">
                 <div className="flex justify-between items-center">
                   <span className="text-base font-semibold text-slate-700">Total Amount</span>

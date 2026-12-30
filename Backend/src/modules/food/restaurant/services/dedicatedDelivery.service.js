@@ -4,7 +4,11 @@ import { FoodRestaurant } from '../models/restaurant.model.js';
 import { FoodOrder } from '../../orders/models/order.model.js';
 import { ACTIVE_DELIVERY_ORDER_STATUSES, getDeliveryPartnerOrderCapacity } from '../../delivery/services/deliveryMultiOrderSettings.service.js';
 import * as foodTransactionService from '../../orders/services/foodTransaction.service.js';
-import { getCurrentTripDelivery } from '../../orders/services/order-delivery.service.js';
+import {
+  dismissFranchiseOffer,
+  isFranchiseOfferPending,
+  sendFranchiseOffer,
+} from '../../orders/services/franchiseOffer.service.js';
 import {
   buildOrderIdentityFilter,
   enqueueOrderEvent,
@@ -12,8 +16,6 @@ import {
   notifyOwnerSafely,
 } from '../../orders/services/order.helpers.js';
 import { getIO, rooms } from '../../../../config/socket.js';
-import { getFirebaseDB } from '../../../../config/firebase.js';
-import { fetchPolyline } from '../../orders/utils/googleMaps.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
 
@@ -277,7 +279,12 @@ async function loadFranchiseOwnOrder(restaurantId, orderId) {
 }
 
 /** Tell a rider an order was taken off them, so their app drops it. */
-function notifyRiderUnassigned(order, riderId) {
+function notifyRiderUnassigned(order, riderId, { wasPending = false } = {}) {
+  if (wasPending) {
+    // Not accepted yet: just close the popup and stop the ring
+    dismissFranchiseOffer(order._id, riderId, 'unassigned_by_restaurant');
+    return;
+  }
   const orderLabel = order.order_id || order._id.toString();
   const payload = {
     orderMongoId: order._id.toString(),
@@ -300,38 +307,9 @@ function notifyRiderUnassigned(order, riderId) {
   );
 }
 
-/** Same Firebase tracking node a rider gets on accept, so the customer sees the route. */
-async function initTrackingNode(order, restaurantId) {
-  try {
-    const restLoc = (await FoodRestaurant.findById(restaurantId).select('location').lean())?.location?.coordinates;
-    const userLoc = order.deliveryAddress?.location?.coordinates;
-    const db = getFirebaseDB();
-    if (!db || !restLoc?.[0] || !userLoc?.[0]) return;
-    const polyline = await fetchPolyline(
-      { lat: restLoc[1], lng: restLoc[0] },
-      { lat: userLoc[1], lng: userLoc[0] },
-    );
-    await db.ref(`active_orders/${order._id.toString()}`).set({
-      polyline,
-      lat: restLoc[1],
-      lng: restLoc[0],
-      boy_lat: restLoc[1],
-      boy_lng: restLoc[0],
-      restaurant_lat: restLoc[1],
-      restaurant_lng: restLoc[0],
-      customer_lat: userLoc[1],
-      customer_lng: userLoc[0],
-      status: 'accepted',
-      last_updated: Date.now(),
-    });
-  } catch (error) {
-    logger.error(`[FranchiseDelivery] tracking init failed for ${order._id}: ${error?.message || error}`);
-  }
-}
-
 /**
  * Franchise hands an order to one of its own riders (or swaps the rider).
- * The order goes straight to "accepted" for that rider; no offer popup, no other riders involved.
+ * Only that rider is offered the order (ring, push, accept popup); it is theirs once they accept.
  */
 export async function assignOwnRiderToOrder(restaurantId, orderId, riderId) {
   if (!riderId || !mongoose.Types.ObjectId.isValid(riderId)) {
@@ -349,12 +327,14 @@ export async function assignOwnRiderToOrder(restaurantId, orderId, riderId) {
     .lean();
   if (!rider) throw new ValidationError('This delivery partner is not one of your approved riders');
 
-  const previousRiderId =
-    order.dispatch?.status === 'accepted' && order.dispatch?.deliveryPartnerId
-      ? String(order.dispatch.deliveryPartnerId)
-      : null;
+  const previousRiderId = order.dispatch?.deliveryPartnerId ? String(order.dispatch.deliveryPartnerId) : null;
+  const previousWasPending = isFranchiseOfferPending(order);
   if (previousRiderId === String(riderId)) {
     return normalizeOrderForClient(order);
+  }
+  // The delivery app only rings and shows offers while the rider is online
+  if (rider.availabilityStatus !== 'online') {
+    throw new ValidationError(`${rider.name || 'This rider'} is offline. Ask them to go online in the delivery app, or choose another rider.`);
   }
 
   const capacity = await getDeliveryPartnerOrderCapacity(riderObjectId);
@@ -375,21 +355,22 @@ export async function assignOwnRiderToOrder(restaurantId, orderId, riderId) {
     },
     {
       $set: {
-        'dispatch.status': 'accepted',
+        'dispatch.status': 'assigned',
         'dispatch.deliveryPartnerId': riderObjectId,
         'dispatch.assignedAt': now,
-        'dispatch.acceptedAt': now,
+        'dispatch.offeredTo': [{ partnerId: riderObjectId, at: now, action: 'offered' }],
       },
+      $unset: { 'dispatch.acceptedAt': '' },
       $push: {
         statusHistory: {
           at: now,
           byRole: 'RESTAURANT',
           byId: new mongoose.Types.ObjectId(restaurantId),
-          from: previousRiderId ? 'accepted' : 'unassigned',
-          to: 'accepted',
+          from: order.dispatch?.status || 'unassigned',
+          to: 'assigned',
           note: previousRiderId
-            ? `Franchise reassigned order to own rider ${rider.name || riderId}`
-            : `Franchise assigned order to own rider ${rider.name || riderId}`,
+            ? `Franchise reassigned order to own rider ${rider.name || riderId} (waiting for accept)`
+            : `Franchise assigned order to own rider ${rider.name || riderId} (waiting for accept)`,
         },
       },
     },
@@ -397,71 +378,46 @@ export async function assignOwnRiderToOrder(restaurantId, orderId, riderId) {
   if (!written.modifiedCount) {
     throw new ValidationError('This order changed just now (picked up or reassigned). Refresh and try again.');
   }
-  order.dispatch.status = 'accepted';
-  order.dispatch.deliveryPartnerId = riderObjectId;
+  logger.info(`[FranchiseDelivery] Order ${order._id} offered to rider ${riderId} by restaurant ${restaurantId} (previous=${previousRiderId || 'none'})`);
 
-  logger.info(`[FranchiseDelivery] Order ${order._id} assigned to rider ${riderId} by restaurant ${restaurantId} (previous=${previousRiderId || 'none'})`);
+  if (previousRiderId) notifyRiderUnassigned(order, previousRiderId, { wasPending: previousWasPending });
 
-  if (previousRiderId) notifyRiderUnassigned(order, previousRiderId);
-
+  // Ring the rider first; everything else can wait
   void (async () => {
-    await initTrackingNode(order, restaurantId);
     try {
-      await foodTransactionService.updateTransactionRider(order._id, riderObjectId);
+      await sendFranchiseOffer(order._id, riderId);
     } catch (error) {
-      logger.error(`[FranchiseDelivery] transaction rider update failed for ${order._id}: ${error?.message || error}`);
+      logger.error(`[FranchiseDelivery] offer failed for ${order._id}: ${error?.message || error}`);
     }
-
-    const orderLabel = order.order_id || order._id.toString();
-    try {
-      const io = getIO();
-      if (io) {
-        const statusPayload = {
-          orderMongoId: order._id.toString(),
-          orderId: order._id.toString(),
-          orderStatus: order.orderStatus,
-          dispatchStatus: order.dispatch?.status,
-        };
-        io.to(rooms.restaurant(restaurantId)).emit('order_status_update', statusPayload);
-        io.to(rooms.user(order.userId)).emit('order_status_update', statusPayload);
-        // Puts the order straight onto the rider's trip screen (same event as a reconnect resync)
-        const trip = await getCurrentTripDelivery(riderId);
-        if (trip) io.to(rooms.delivery(riderId)).emit('active_order', trip);
+    if (previousRiderId && !previousWasPending) {
+      try {
+        await foodTransactionService.updateTransactionRider(order._id, null);
+      } catch (error) {
+        logger.error(`[FranchiseDelivery] transaction rider reset failed for ${order._id}: ${error?.message || error}`);
       }
-    } catch (error) {
-      logger.warn(`[FranchiseDelivery] assign socket failed: ${error?.message || error}`);
     }
-
-    await notifyOwnerSafely(
-      { ownerType: 'DELIVERY_PARTNER', ownerId: riderId },
-      {
-        title: 'New order assigned',
-        body: `Order #${orderLabel} has been assigned to you by your outlet.`,
-        sound: 'default',
-        data: { type: 'delivery_accepted', orderId: order._id.toString(), orderMongoId: order._id.toString() },
-      },
-    );
-    await notifyOwnerSafely(
-      { ownerType: 'USER', ownerId: order.userId },
-      {
-        title: 'Delivery partner assigned',
-        body: `A delivery partner has been assigned to Order #${orderLabel}.`,
-        data: {
-          type: 'delivery_accepted',
-          orderId: order._id.toString(),
-          orderMongoId: order._id.toString(),
-          dispatchStatus: 'accepted',
-          link: '/food/user/orders',
-        },
-      },
-    );
   })();
+  try {
+    const statusPayload = {
+      orderMongoId: order._id.toString(),
+      orderId: order._id.toString(),
+      orderStatus: order.orderStatus,
+      dispatchStatus: 'assigned',
+    };
+    getIO()?.to(rooms.restaurant(restaurantId)).emit('order_status_update', statusPayload);
+    // The previous rider is gone: the customer's screen must stop showing them
+    if (previousRiderId && !previousWasPending) {
+      getIO()?.to(rooms.user(order.userId)).emit('order_status_update', { ...statusPayload, dispatchStatus: 'unassigned' });
+    }
+  } catch (error) {
+    logger.warn(`[FranchiseDelivery] assign socket failed: ${error?.message || error}`);
+  }
 
-  enqueueOrderEvent('delivery_accepted', {
+  enqueueOrderEvent('delivery_assigned', {
     orderMongoId: order._id.toString(),
     orderId: order._id.toString(),
     deliveryPartnerId: riderId,
-    dispatchStatus: order.dispatch?.status,
+    dispatchStatus: 'assigned',
     orderStatus: order.orderStatus,
   });
 
@@ -476,6 +432,7 @@ export async function unassignOwnRiderFromOrder(restaurantId, orderId) {
   const order = await loadFranchiseOwnOrder(restaurantId, orderId);
   const previousRiderId = order.dispatch?.deliveryPartnerId ? String(order.dispatch.deliveryPartnerId) : null;
   if (!previousRiderId) throw new ValidationError('No delivery partner is assigned to this order');
+  const wasPending = isFranchiseOfferPending(order);
 
   // Conditional write: fails if the rider picked the order up (or it was reassigned) since we read it
   const written = await FoodOrder.updateOne(
@@ -486,14 +443,14 @@ export async function unassignOwnRiderFromOrder(restaurantId, orderId) {
       'dispatch.deliveryPartnerId': new mongoose.Types.ObjectId(previousRiderId),
     },
     {
-      $set: { 'dispatch.status': 'unassigned', 'dispatch.deliveryPartnerId': null },
+      $set: { 'dispatch.status': 'unassigned', 'dispatch.deliveryPartnerId': null, 'dispatch.offeredTo': [] },
       $unset: { 'dispatch.assignedAt': '', 'dispatch.acceptedAt': '' },
       $push: {
         statusHistory: {
           at: new Date(),
           byRole: 'RESTAURANT',
           byId: new mongoose.Types.ObjectId(restaurantId),
-          from: 'accepted',
+          from: order.dispatch?.status || 'accepted',
           to: 'unassigned',
           note: 'Franchise removed its rider from the order',
         },
@@ -508,7 +465,7 @@ export async function unassignOwnRiderFromOrder(restaurantId, orderId) {
 
   logger.info(`[FranchiseDelivery] Order ${order._id} unassigned from rider ${previousRiderId} by restaurant ${restaurantId}`);
 
-  notifyRiderUnassigned(order, previousRiderId);
+  notifyRiderUnassigned(order, previousRiderId, { wasPending });
   try {
     getIO()?.to(rooms.restaurant(restaurantId)).emit('order_status_update', {
       orderMongoId: order._id.toString(),

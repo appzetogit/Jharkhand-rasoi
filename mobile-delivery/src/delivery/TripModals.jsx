@@ -52,7 +52,9 @@ function Sheet({ children, onClose, bottomOffset = 0, variant = "floating" }) {
 export function NewOrderModal({ order, queuedOrders = [], onSelectOrder, onAccept, onReject, onMinimize }) {
   const insets = useSafeAreaInsets();
   const riderLocation = useDeliveryStore((s) => s.riderLocation);
-  const [timeLeft, setTimeLeft] = useState(60);
+  // An offer reopened from a push has less than the full 60 s left
+  const offerSeconds = Math.min(60, Math.max(1, Number(order?.offerSecondsLeft ?? 60) || 1));
+  const [timeLeft, setTimeLeft] = useState(offerSeconds);
   const orderKey = getOrderMongoId(order) || getOrderDisplayId(order);
   const rest = useMemo(() => getRestaurantDisplayInfo(order), [order]);
   const cust = useMemo(() => getCustomerDisplayInfo(order), [order]);
@@ -60,7 +62,8 @@ export function NewOrderModal({ order, queuedOrders = [], onSelectOrder, onAccep
   const rejectRef = useRef(onReject);
   rejectRef.current = onReject;
 
-  useEffect(() => setTimeLeft(60), [orderKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setTimeLeft(offerSeconds), [orderKey]);
   useEffect(() => {
     if (timeLeft <= 0) {
       rejectRef.current?.();
@@ -108,7 +111,9 @@ export function NewOrderModal({ order, queuedOrders = [], onSelectOrder, onAccep
 
   if (!order) return null;
   const bonus = Number(order.deliveryBonusAmount || 0);
-  const earnings = Number(order.earnings || order.riderEarning || (order.orderAmount ? order.orderAmount * 0.1 : 0)) || 0;
+  // The outlet pays its own riders, so never show an estimated per-order pay for its orders
+  const isOutletOrder = order.dispatch?.mode === "franchise_own";
+  const earnings = Number(order.earnings || order.riderEarning || (!isOutletOrder && order.orderAmount ? order.orderAmount * 0.1 : 0)) || 0;
   const base = Math.max(0, earnings - bonus);
 
   const stat = (Icon, color, bg, bd, label, value) => (
@@ -133,11 +138,11 @@ export function NewOrderModal({ order, queuedOrders = [], onSelectOrder, onAccep
           <LinearGradient colors={[GRAD_DARK, "#000000"]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={styles.offerRibbon}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                <Txt weight={700} style={{ fontSize: 10, color: "rgba(255,255,255,0.8)", letterSpacing: 1.6 }}>INCOMING REQUEST</Txt>
+                <Txt weight={700} style={{ fontSize: 10, color: "rgba(255,255,255,0.8)", letterSpacing: 1.6 }}>{isOutletOrder ? "FROM YOUR OUTLET" : "INCOMING REQUEST"}</Txt>
                 <Txt weight={900} style={[styles.payChip, pay.isCod ? styles.payCod : styles.payPaid]}>{String(pay.paymentLabel || "").toUpperCase()}</Txt>
               </View>
               <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, flexWrap: "wrap" }}>
-                <Txt weight={900} style={{ fontSize: 26, color: palette.white, letterSpacing: -0.5 }}>₹{earnings.toFixed(2)}</Txt>
+                <Txt weight={900} style={{ fontSize: 26, color: palette.white, letterSpacing: -0.5 }}>{isOutletOrder && earnings === 0 ? "New order" : `₹${earnings.toFixed(2)}`}</Txt>
                 {bonus > 0 ? <Txt weight={600} style={{ fontSize: 12, color: "rgba(255,255,255,0.7)", marginBottom: 4 }}>(₹{base.toFixed(0)} + ₹{bonus.toFixed(0)} Bonus)</Txt> : null}
               </View>
               <Txt weight={600} style={{ fontSize: 11, color: "rgba(255,255,255,0.75)", marginTop: 1 }}>
@@ -163,7 +168,7 @@ export function NewOrderModal({ order, queuedOrders = [], onSelectOrder, onAccep
                       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
                         <Txt weight={700} numberOfLines={1} style={{ flex: 1, fontSize: 10, letterSpacing: 0.8, color: active ? "rgba(255,255,255,0.8)" : palette.gray700 }}>{String(getOrderDisplayId(q) || `Order ${i + 1}`).toUpperCase()}</Txt>
                         <View style={{ alignItems: "flex-end" }}>
-                          <Txt weight={900} style={{ fontSize: 12, color: palette.green500 }}>₹{Number(q.earnings || q.riderEarning || q.pricing?.deliveryFee || 0).toFixed(0)}</Txt>
+                          <Txt weight={900} style={{ fontSize: 12, color: palette.green500 }}>₹{Number(q.earnings || q.riderEarning || (q.dispatch?.mode === "franchise_own" ? 0 : q.pricing?.deliveryFee) || 0).toFixed(0)}</Txt>
                           <Txt
                             weight={700}
                             style={{ fontSize: 9, paddingHorizontal: 4, borderRadius: 4, overflow: "hidden", color: qp.isCod ? (active ? "#fcd34d" : "#92400e") : active ? "#6ee7b7" : "#065f46", backgroundColor: qp.isCod ? (active ? "rgba(251,191,36,0.3)" : "#fef3c7") : active ? "rgba(52,211,153,0.3)" : "#d1fae5" }}

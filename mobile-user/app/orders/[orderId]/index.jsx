@@ -103,6 +103,7 @@ const transformOrderForTracking = (o, prev = null, explicitCoords = null, explic
     packagingFee: o?.pricing?.packagingFee || o?.packagingFee || 0,
     platformFee: o?.pricing?.platformFee || o?.platformFee || 0,
     discount: o?.pricing?.discount || o?.discount || 0,
+    referralUsed: o?.pricing?.referralUsed || 0,
     subtotal: o?.pricing?.subtotal || o?.subtotal || 0,
     paymentMethod: o?.paymentMethod || o?.payment?.method || prev?.paymentMethod || null,
     payment: o?.payment || prev?.payment || null,
@@ -1057,6 +1058,7 @@ function OrderTrackingScreen() {
               <BillRow label="Delivery Fee" value={order?.deliveryFee} />
               <BillRow label="GST" value={order?.gst} />
               {Number(order?.discount) > 0 ? <BillRow label="Discount Applied" value={order.discount} negative /> : null}
+              {Number(order?.referralUsed) > 0 ? <BillRow label="Referral Money Used" value={order.referralUsed} negative /> : null}
               <View style={{ paddingTop: 8, borderTopWidth: 1, borderColor: palette.gray200, flexDirection: "row", justifyContent: "space-between" }}>
                 <Txt weight={700} style={{ fontSize: 16, color: palette.gray900 }}>Total Amount</Txt>
                 <Txt weight={700} style={{ fontSize: 18, color: palette.gray900 }}>₹{Number(order?.totalAmount || 0).toFixed(2)}</Txt>

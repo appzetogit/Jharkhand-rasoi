@@ -37,7 +37,7 @@ export const toLedgerView = (row) => ({
 export async function ensureWallet(entityId, session = null) {
     const filter = toUserFilter(entityId);
     try {
-        await FoodUserWallet.updateOne(filter, { $setOnInsert: { balancePaise: 0, referralEarningsPaise: 0 } }, { upsert: true, ...sessionOpts(session) });
+        await FoodUserWallet.updateOne(filter, { $setOnInsert: { balancePaise: 0, referralEarningsPaise: 0, referralBalancePaise: 0 } }, { upsert: true, ...sessionOpts(session) });
     } catch (err) {
         // Without a session another request may have created it first; inside a transaction
         // a duplicate key aborts the whole transaction, so let that surface.
@@ -65,6 +65,33 @@ const duplicateResult = (existing) => ({
 });
 
 /**
+ * The atomic balance change. `referralBalancePaise` is the part of `balancePaise` that is unspent
+ * referral money, so it always stays between 0 and the balance:
+ *  - referral_reward / referral_refund add to both; referral_used takes from both
+ *  - any other debit spends other money first, or only other money with `keepReferral`
+ */
+function buildWalletChange({ type, category, amountPaise, keepReferral }) {
+    const referral = { $ifNull: ['$referralBalancePaise', 0] };
+    const balance = { $add: ['$balancePaise', type === 'credit' ? amountPaise : -amountPaise] };
+    const set = { balancePaise: balance, referralBalancePaise: referral };
+    let guard = {};
+
+    if (type === 'credit') {
+        if (['referral_reward', 'referral_refund'].includes(category)) set.referralBalancePaise = { $add: [referral, amountPaise] };
+        if (category === 'referral_reward') set.referralEarningsPaise = { $add: [{ $ifNull: ['$referralEarningsPaise', 0] }, amountPaise] };
+    } else if (category === 'referral_used') {
+        guard = { balancePaise: { $gte: amountPaise }, referralBalancePaise: { $gte: amountPaise } };
+        set.referralBalancePaise = { $subtract: [referral, amountPaise] };
+    } else {
+        guard = keepReferral
+            ? { $expr: { $gte: [{ $subtract: ['$balancePaise', referral] }, amountPaise] } }
+            : { balancePaise: { $gte: amountPaise } };
+        set.referralBalancePaise = { $min: [referral, balance] };
+    }
+    return { guard, update: [{ $set: { ...set, updatedAt: '$$NOW' } }] };
+}
+
+/**
  * CORE OPERATION: record a ledger row AND move the customer's wallet balance.
  * This is the ONLY way the wallet balance may change.
  *
@@ -90,6 +117,7 @@ const duplicateResult = (existing) => ({
  * @param {string} [payload.gatewayPaymentId]
  * @param {import('mongoose').ClientSession} [payload.session]
  * @param {Object} [payload.metadata]
+ * @param {boolean} [payload.keepReferral] - debit only: do not touch the referral part of the balance
  * @returns {Object} { transaction, wallet, duplicate? }  (rupees)
  */
 export async function recordTransaction(payload) {
@@ -100,7 +128,8 @@ export async function recordTransaction(payload) {
         idempotencyKey = undefined,
         gatewayOrderId = undefined, gatewayPaymentId = undefined,
         session = null,
-        metadata = undefined, module = 'food'
+        metadata = undefined, module = 'food',
+        keepReferral = false
     } = payload;
     const amountPaise = toPaise(payload.amount);
 
@@ -119,15 +148,14 @@ export async function recordTransaction(payload) {
     // 1. Make sure the wallet exists
     await ensureWallet(entityId, session);
 
-    // 2. Build the single atomic balance change (whole paise)
-    const inc = { balancePaise: isCredit ? amountPaise : -amountPaise };
-    if (isCredit && category === 'referral_reward') inc.referralEarningsPaise = amountPaise;
-
-    const guard = { ...filter };
-    if (!isCredit) guard.balancePaise = { $gte: amountPaise };
-
-    const updated = await FoodUserWallet.findOneAndUpdate(guard, { $inc: inc }, { new: true, ...sessionOpts(session) });
-    if (!updated) {
+    // 2. One atomic balance change (whole paise)
+    const change = buildWalletChange({ type, category, amountPaise, keepReferral });
+    const before = await FoodUserWallet.findOneAndUpdate(
+        { ...filter, ...change.guard },
+        change.update,
+        { new: false, ...sessionOpts(session) }
+    ).lean();
+    if (!before) {
         // A debit can also "fail" simply because an identical request already succeeded
         if (key) {
             const existing = await findTransactionByKey(key, session);
@@ -139,6 +167,8 @@ export async function recordTransaction(payload) {
         );
     }
 
+    const balanceAfterPaise = before.balancePaise + (isCredit ? amountPaise : -amountPaise);
+
     // 3. Write the ledger row; undo the balance move if that fails
     let txn;
     try {
@@ -148,7 +178,7 @@ export async function recordTransaction(payload) {
             entityId: new mongoose.Types.ObjectId(entityId),
             type,
             amountPaise,
-            balanceAfterPaise: updated.balancePaise,
+            balanceAfterPaise,
             currency: 'INR',
             status: 'completed',
             description,
@@ -163,8 +193,19 @@ export async function recordTransaction(payload) {
         // Inside a transaction everything (including the balance move) is rolled back for us
         if (session) throw err;
 
-        const reverse = Object.fromEntries(Object.entries(inc).map(([k, v]) => [k, -v]));
-        await FoodUserWallet.updateOne(filter, { $inc: reverse });
+        const referralBefore = before.referralBalancePaise || 0;
+        const referralAfter = category === 'referral_used'
+            ? referralBefore - amountPaise
+            : isCredit
+                ? referralBefore + (['referral_reward', 'referral_refund'].includes(category) ? amountPaise : 0)
+                : Math.min(referralBefore, balanceAfterPaise);
+        await FoodUserWallet.updateOne(filter, {
+            $inc: {
+                balancePaise: before.balancePaise - balanceAfterPaise,
+                referralBalancePaise: referralBefore - referralAfter,
+                ...(isCredit && category === 'referral_reward' ? { referralEarningsPaise: -amountPaise } : {})
+            }
+        });
 
         if (err?.code === 11000 && key) {
             const existing = await findTransactionByKey(key);
@@ -174,11 +215,11 @@ export async function recordTransaction(payload) {
         throw err;
     }
 
-    logger.info(`Wallet ${type} ${fromPaise(amountPaise)} INR for user ${entityId} -> balance ${fromPaise(updated.balancePaise)}`);
+    logger.info(`Wallet ${type} ${fromPaise(amountPaise)} INR for user ${entityId} -> balance ${fromPaise(balanceAfterPaise)}`);
 
     return {
         transaction: toLedgerView(txn.toObject()),
-        wallet: { balance: fromPaise(updated.balancePaise) }
+        wallet: { balance: fromPaise(balanceAfterPaise) }
     };
 }
 

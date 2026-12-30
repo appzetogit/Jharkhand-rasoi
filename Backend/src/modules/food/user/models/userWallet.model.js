@@ -20,7 +20,10 @@ const userWalletSchema = new mongoose.Schema(
     {
         userId: { type: mongoose.Schema.Types.ObjectId, required: true, unique: true, index: true },
         balancePaise: { type: Number, default: 0, min: 0, validate: integerPaise },
-        referralEarningsPaise: { type: Number, default: 0, min: 0, validate: integerPaise }
+        /** Everything ever earned from referrals (never goes down) */
+        referralEarningsPaise: { type: Number, default: 0, min: 0, validate: integerPaise },
+        /** The part of balancePaise that is unspent referral money */
+        referralBalancePaise: { type: Number, default: 0, min: 0, validate: integerPaise }
     },
     {
         collection: 'payment_user_wallets',

@@ -217,6 +217,7 @@ export async function createInitialTransaction(order, { session = null } = {}) {
             platformFee: Number(order.pricing?.platformFee || 0) || 0,
             restaurantCommission,
             discount: Number(order.pricing?.discount || 0) || 0,
+            referralUsed: Number(order.pricing?.referralUsed || 0) || 0,
             total: Number(order.pricing?.total || 0) || 0,
             currency: String(order.pricing?.currency || order.currency || 'INR'),
         },

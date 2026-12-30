@@ -6,6 +6,11 @@ import { fromPaise } from '../../../../utils/money.js';
 import { FoodReferralSettings } from '../../admin/models/referralSettings.model.js';
 import { FoodReferralLog } from '../../admin/models/referralLog.model.js';
 
+const usageStats = (wallet, settings) => ({
+    availableReferralBalance: fromPaise(wallet?.referralBalancePaise),
+    maxUsagePercent: Math.min(100, Math.max(0, Number(settings?.referralMaxUsagePercent) || 0))
+});
+
 export const getUserReferralStats = async (userId) => {
     const id = String(userId || '');
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
@@ -14,13 +19,14 @@ export const getUserReferralStats = async (userId) => {
     const oid = new mongoose.Types.ObjectId(id);
     const [user, wallet, settingsDoc] = await Promise.all([
         FoodUser.findById(oid).select('_id referralCount referralCode').lean(),
-        FoodUserWallet.findOne({ userId: oid }).select('referralEarningsPaise').lean(),
+        FoodUserWallet.findOne({ userId: oid }).select('referralEarningsPaise referralBalancePaise').lean(),
         FoodReferralSettings.findOne({ isActive: true }).sort({ createdAt: -1 }).lean()
     ]);
 
     return {
         referralCount: Number(user?.referralCount) || 0,
         totalReferralEarnings: fromPaise(wallet?.referralEarningsPaise),
+        ...usageStats(wallet, settingsDoc),
         rewardAmount: Math.max(0, Number(settingsDoc?.referralRewardUser) || 0)
     };
 };
@@ -34,7 +40,7 @@ export const getUserReferralDetails = async (userId) => {
     const oid = new mongoose.Types.ObjectId(id);
     const [user, wallet, settingsDoc, logs] = await Promise.all([
         FoodUser.findById(oid).select('_id referralCount referralCode').lean(),
-        FoodUserWallet.findOne({ userId: oid }).select('referralEarningsPaise').lean(),
+        FoodUserWallet.findOne({ userId: oid }).select('referralEarningsPaise referralBalancePaise').lean(),
         FoodReferralSettings.findOne({ isActive: true }).sort({ createdAt: -1 }).lean(),
         FoodReferralLog.find({ referrerId: oid, role: 'USER' })
             .sort({ createdAt: -1 })
@@ -90,6 +96,7 @@ export const getUserReferralDetails = async (userId) => {
         stats: {
             referralCount: Number(user?.referralCount) || 0,
             totalReferralEarnings: fromPaise(wallet?.referralEarningsPaise),
+            ...usageStats(wallet, settingsDoc),
             rewardAmount: Math.max(0, Number(settingsDoc?.referralRewardUser) || 0),
             totalInvited,
             creditedCount,

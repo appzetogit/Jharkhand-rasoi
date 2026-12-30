@@ -6,21 +6,29 @@
  */
 import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { deliveryAPI as userAPI } from "../api";
 import { getModuleFcmToken, getModuleToken, setModuleFcmToken } from "../auth/session";
 import { toast } from "../utils/toast";
 import { dispatchNotificationInboxRefresh } from "../hooks/useNotificationInbox";
 import { dispatchAppEvent } from "../utils/events";
+import { useDeliveryStore } from "../delivery/store";
+
+const isNewOrderPush = (data) => String(data?.type || "").toLowerCase() === "new_order";
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    // App open: the in-app ring + popup announce a new order. Android's own copy of the ring (a 28 s sound that
+    // Accept cannot stop) must not play on top of it.
+    const inApp = isNewOrderPush(notification?.request?.content?.data) && AppState.currentState === "active" && useDeliveryStore.getState().isOnline;
+    return { shouldShowBanner: !inApp, shouldShowList: !inApp, shouldPlaySound: !inApp, shouldSetBadge: false };
+  },
 });
+
+/** Clear our notifications from the tray. This also stops a new-order notification that is still ringing. */
+export function clearRingingNotifications() {
+  Notifications.dismissAllNotificationsAsync().catch(() => {});
+}
 
 let cachedDeviceToken = null;
 
@@ -139,6 +147,8 @@ export function attachNotificationListeners(navigate) {
     toast.message(title, { description: body, duration: 6000 });
     dispatchNotificationInboxRefresh();
     dispatchAppEvent("pushNotificationReceived", { title, body, data });
+    // Shown silently while the app is open, so make sure the offer rings even if the socket missed it
+    if (isNewOrderPush(data)) dispatchAppEvent("newOrderPush", data);
     if (data?.orderId || data?.orderMongoId) {
       dispatchAppEvent("orderStatusNotification", {
         orderMongoId: data.orderMongoId,

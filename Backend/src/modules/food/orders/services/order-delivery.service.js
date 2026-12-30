@@ -25,6 +25,7 @@ import * as foodTransactionService from './foodTransaction.service.js';
 import * as financeService from './finance.service.js';
 import { syncRazorpayQrPayment } from './order-payment.service.js';
 import * as dispatchService from './order-dispatch.service.js';
+import { getOfferSecondsLeft, isFranchiseOfferPending, releaseFranchiseOffer } from './franchiseOffer.service.js';
 import { clearDeliveryOffersForOrder } from './order-dispatch.firebase.js';
 import {
   buildOrderIdentityFilter,
@@ -430,9 +431,11 @@ export async function listOrdersAvailableDelivery(deliveryPartnerId, query) {
 
   const enriched = (docs || []).map((doc) => {
     const tx = txByOrderId.get(String(doc?._id)) || null;
-    if (!tx) return doc;
+    const offerSecondsLeft = getOfferSecondsLeft(doc, deliveryPartnerId);
+    if (!tx) return { ...doc, offerSecondsLeft };
     return {
       ...doc,
+      offerSecondsLeft,
       paymentMethod: tx.payment?.method || tx.paymentMethod || doc.paymentMethod,
       payment: tx.payment || doc.payment,
       pricing: tx.pricing || doc.pricing,
@@ -770,6 +773,12 @@ export async function passOrderOfferDelivery(orderId, deliveryPartnerId) {
   const identity = buildOrderIdentityFilter(orderId);
   if (!identity) throw new ValidationError('Order id required');
   const partnerId = new mongoose.Types.ObjectId(deliveryPartnerId);
+  const current = await FoodOrder.findOne(identity).select('dispatch').lean();
+  if (isFranchiseOfferPending(current, deliveryPartnerId)) {
+    const released = await releaseFranchiseOffer(current._id, deliveryPartnerId, { outcome: 'rejected' });
+    if (!released) throw new ValidationError('Offer is no longer available');
+    return { orderId: String(current._id), passed: true };
+  }
   const order = await FoodOrder.findOneAndUpdate(
     {
       ...identity,

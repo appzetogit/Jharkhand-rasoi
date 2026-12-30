@@ -3,7 +3,8 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { creditWallet, debitWallet, getUserWalletForFrontend } from '../../../../core/payments/wallet.service.js';
 import { InsufficientBalanceError } from '../../../../core/payments/transaction.service.js';
 import { PaymentIntent } from '../../../../core/payments/models/paymentIntent.model.js';
-import { fromPaise } from '../../../../utils/money.js';
+import { fromPaise, subMoney } from '../../../../utils/money.js';
+import { getReferralUsagePercent } from './referralUsage.service.js';
 import {
     assertOnlinePaymentEnabled,
     createRazorpayOrder,
@@ -33,7 +34,15 @@ const idOf = (value) => (value ? String(value) : '');
 
 export const getUserWallet = async (userId) => {
     const id = assertUserId(userId);
-    return getUserWalletForFrontend(id);
+    const [wallet, referralMaxUsagePercent] = await Promise.all([getUserWalletForFrontend(id), getReferralUsagePercent()]);
+    const referralBalance = wallet.referralBalance || 0;
+    return {
+        ...wallet,
+        referralBalance,
+        referralMaxUsagePercent,
+        // What "pay by wallet" can spend: with a referral limit set, referral money is kept apart
+        spendableBalance: referralMaxUsagePercent > 0 ? subMoney(wallet.balance, referralBalance) : wallet.balance
+    };
 };
 
 export const creditReferralReward = async (userId, amountInr, metadata = {}) => {
@@ -198,9 +207,11 @@ export const deductWalletBalance = async (userId, amountInr, description = 'Orde
     }
 
     const orderId = idOf(metadata?.orderId);
+    const keepReferral = (await getReferralUsagePercent()) > 0;
     try {
         await debitWallet({
-                entityId: id,
+            entityId: id,
+            keepReferral,
             amount,
             description,
             category: 'order_payment',
@@ -212,7 +223,11 @@ export const deductWalletBalance = async (userId, amountInr, description = 'Orde
         });
     } catch (err) {
         if (err instanceof InsufficientBalanceError) {
-            throw new ValidationError('Insufficient wallet balance');
+            throw new ValidationError(
+                keepReferral
+                    ? 'Insufficient wallet balance. Referral money can only be used through the "Use referral money" option in the cart.'
+                    : 'Insufficient wallet balance'
+            );
         }
         throw err;
     }

@@ -22,7 +22,7 @@ export function canFranchiseAssign(status) {
  * Assign / change / remove the franchise's own delivery boy on an order.
  * Only rendered for franchise own-delivery orders (order.isFranchiseDelivery).
  */
-export default function FranchiseRiderAssign({ orderId, mongoId, status, deliveryPartner, onChanged }) {
+export default function FranchiseRiderAssign({ orderId, mongoId, status, deliveryPartner, dispatchStatus, onChanged }) {
   const [open, setOpen] = useState(false);
   const [riders, setRiders] = useState([]);
   const [loadingRiders, setLoadingRiders] = useState(false);
@@ -30,6 +30,8 @@ export default function FranchiseRiderAssign({ orderId, mongoId, status, deliver
 
   const id = mongoId || orderId;
   const assignedId = deliveryPartner?._id ? String(deliveryPartner._id) : null;
+  // Offered to the rider, who has not accepted yet
+  const waiting = Boolean(assignedId) && dispatchStatus === "assigned";
 
   const loadRiders = useCallback(async () => {
     try {
@@ -59,7 +61,7 @@ export default function FranchiseRiderAssign({ orderId, mongoId, status, deliver
     try {
       setBusyId(rider._id);
       await restaurantAPI.assignOwnRider(id, rider._id);
-      toast.success(`Order assigned to ${rider.name}`);
+      toast.success(`Sent to ${rider.name}. Waiting for them to accept.`);
       setOpen(false);
       requestOrdersRefresh();
       onChanged?.();
@@ -128,12 +130,15 @@ export default function FranchiseRiderAssign({ orderId, mongoId, status, deliver
                   <li key={rider._id}>
                     <button
                       type="button"
-                      disabled={Boolean(busyId) || isCurrent}
+                      disabled={Boolean(busyId) || isCurrent || !isOnline}
+                      title={isOnline ? undefined : "This rider must go online in the delivery app first"}
                       onClick={() => assign(rider)}
                       className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left transition-colors disabled:cursor-not-allowed ${
                         isCurrent
                           ? "border-purple-400 bg-purple-50"
-                          : "border-gray-200 bg-white hover:border-purple-300 hover:bg-purple-50/40"
+                          : isOnline
+                            ? "border-gray-200 bg-white hover:border-purple-300 hover:bg-purple-50/40"
+                            : "border-gray-200 bg-gray-50 opacity-60"
                       }`}>
                       <div className="flex items-center gap-3 min-w-0">
                         <div className={`p-2 rounded-lg shrink-0 ${isOnline ? "bg-emerald-50 text-emerald-600" : "bg-gray-100 text-gray-500"}`}>
@@ -152,7 +157,9 @@ export default function FranchiseRiderAssign({ orderId, mongoId, status, deliver
                           {isOnline ? "Online" : "Offline"}
                         </span>
                         {isCurrent ? (
-                          <span className="text-[10px] font-semibold text-purple-700">Assigned</span>
+                          <span className="text-[10px] font-semibold text-purple-700">{waiting ? "Waiting to accept" : "Accepted"}</span>
+                        ) : !isOnline ? (
+                          <span className="text-[10px] text-gray-500">Must go online</span>
                         ) : busyId === rider._id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-600" />
                         ) : rider.activeOrders > 0 ? (

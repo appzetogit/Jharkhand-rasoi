@@ -216,6 +216,20 @@ export async function reconcileOrders({ limit = 500, checkGateway = false, minAg
     }
   }
 
+  // 6b. Referral money of a cancelled order must have gone back to the customer
+  const referralOrders = await FoodOrder.find({
+    'pricing.referralUsed': { $gt: 0 }, orderStatus: { $in: CANCELLED }, updatedAt: { $lt: settledBefore },
+  }).select('_id').sort({ updatedAt: -1 }).limit(limit).lean();
+  if (referralOrders.length) {
+    const returned = new Set((await Transaction.find({ idempotencyKey: { $in: referralOrders.map((o) => `referral_refund:${o._id}`) } })
+      .select('idempotencyKey').lean()).map((r) => r.idempotencyKey));
+    for (const o of referralOrders) {
+      if (!returned.has(`referral_refund:${o._id}`)) {
+        issues.push(issue('referral_not_returned', 'critical', o._id, 'Referral money used on a cancelled order was not returned', { repairable: 'referral' }));
+      }
+    }
+  }
+
   // 7. Gateway says paid, database still pending (optional — calls Razorpay read-only)
   if (checkGateway && isRazorpayConfigured()) {
     const instance = getRazorpayInstance();
@@ -287,6 +301,10 @@ export async function repairOrder(orderId) {
     const settlement = await financeService.settleCancellation(orderId, { reason: 'Reconciliation: paid cancelled order', actor: { role: 'SYSTEM' }, source: 'reconciliation_repair' });
     actions.push({ action: 'refund_cancelled_order', status: settlement.refund?.status || settlement.action });
   }
+
+  // referral money of a cancelled order (no-op when already returned)
+  const referral = await financeService.returnReferralIfCancelled(orderId);
+  if (referral.restored > 0 && !referral.duplicate) actions.push({ action: 'return_referral', amount: referral.restored });
 
   // d. order snapshot out of step
   actions.push({ action: 'resync_snapshot', ...(await financeService.resyncOrderSnapshot(orderId)) });

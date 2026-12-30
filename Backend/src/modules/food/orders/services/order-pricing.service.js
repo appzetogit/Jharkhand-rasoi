@@ -9,6 +9,7 @@ import { FoodZone } from '../../admin/models/zone.model.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { haversineKm } from './order.helpers.js';
 import { getDrivingDistances } from '../../../../services/googleMaps.service.js';
+import { getReferralQuote } from '../../user/services/referralUsage.service.js';
 import { applyPaymentModePrices, sumLineTotals } from './order-item-price.service.js';
 
 function isOfferEndDateValid(endDate, now = new Date()) {
@@ -345,7 +346,12 @@ export async function calculateOrderPricing(userId, dto) {
   const totalDiscount = couponDiscount;
   const deliveryTip = Math.max(0, Number(dto.deliveryTip ?? dto.pricing?.deliveryTip ?? 0));
   const totalBeforeDiscount = subtotal + deliveryFee + tax + platformFee + packagingFee + deliveryTip;
-  const total = Math.max(0, totalBeforeDiscount - totalDiscount);
+  const orderTotal = Math.max(0, totalBeforeDiscount - totalDiscount);
+
+  // Referral money: always quoted so the cart can offer it, taken off only when the customer asks
+  const referral = await getReferralQuote(userId, orderTotal);
+  const referralUsed = dto.useReferral ? referral.usable : 0;
+  const total = Math.round((orderTotal - referralUsed) * 100) / 100;
 
   return {
     pricing: {
@@ -366,6 +372,8 @@ export async function calculateOrderPricing(userId, dto) {
       discount: totalDiscount,
       itemDiscount: itemDiscountTotal > 0 ? itemDiscountTotal : undefined,
       couponDiscount: couponDiscount > 0 ? couponDiscount : undefined,
+      referral,
+      referralUsed,
       total,
       currency: "INR",
       couponCode: appliedCoupon?.code || codeRaw || null,

@@ -33,6 +33,7 @@ const foodTransactionSchema = new mongoose.Schema({
         deliveryTip: { type: Number, default: 0 },
         restaurantCommission: { type: Number, default: 0 },
         discount: { type: Number, default: 0 },
+        referralUsed: { type: Number, default: 0 },
         total: { type: Number, default: 0 },
         currency: { type: String, default: 'INR', trim: true },
     },
@@ -182,7 +183,7 @@ foodTransactionSchema.index(
 
 roundMoneyPaths(foodTransactionSchema, [
     'pricing.subtotal', 'pricing.tax', 'pricing.packagingFee', 'pricing.deliveryFee', 'pricing.platformFee',
-    'pricing.restaurantCommission', 'pricing.discount', 'pricing.total',
+    'pricing.restaurantCommission', 'pricing.discount', 'pricing.referralUsed', 'pricing.total',
     'amounts.totalCustomerPaid', 'amounts.restaurantShare', 'amounts.restaurantCommission', 'amounts.gstOnItem',
     'amounts.gstOnCommission', 'amounts.paymentGatewayFee', 'amounts.tcs', 'amounts.riderShare',
     'amounts.platformNetProfit', 'amounts.taxAmount', 'amounts.franchiseDeliveryShare', 'amounts.deliveryFeeCommission',

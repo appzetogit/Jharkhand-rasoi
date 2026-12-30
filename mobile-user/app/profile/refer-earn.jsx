@@ -27,7 +27,7 @@ function ReferEarnScreen() {
   const { userProfile } = useProfile();
   const companyName = useCompanyName();
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({ referralCount: 0, totalReferralEarnings: 0, rewardAmount: 0, totalInvited: 0, creditedCount: 0, pendingCount: 0, rejectedCount: 0 });
+  const [stats, setStats] = useState({ referralCount: 0, totalReferralEarnings: 0, rewardAmount: 0, availableReferralBalance: 0, maxUsagePercent: 0, totalInvited: 0, creditedCount: 0, pendingCount: 0, rejectedCount: 0 });
   const [invited, setInvited] = useState([]);
 
   const mountedRef = useRef(true);
@@ -42,6 +42,8 @@ function ReferEarnScreen() {
           referralCount: Number(s.referralCount) || 0,
           totalReferralEarnings: Number(s.totalReferralEarnings) || 0,
           rewardAmount: Number(s.rewardAmount) || 0,
+          availableReferralBalance: Number(s.availableReferralBalance) || 0,
+          maxUsagePercent: Number(s.maxUsagePercent) || 0,
           totalInvited: Number(s.totalInvited) || 0,
           creditedCount: Number(s.creditedCount) || 0,
           pendingCount: Number(s.pendingCount) || 0,
@@ -110,6 +112,12 @@ function ReferEarnScreen() {
               <Txt weight={700} style={{ fontSize: 18, color: palette.green600 }}>{R}{stats.totalReferralEarnings}</Txt>
             </View>
           </View>
+          {stats.maxUsagePercent > 0 ? (
+            <View style={{ marginTop: 8, borderRadius: 12, backgroundColor: palette.green50, padding: 12 }}>
+              <Txt weight={600} style={{ fontSize: 13, color: palette.green700 }}>{R}{stats.availableReferralBalance} available to use</Txt>
+              <Txt weight={400} style={{ fontSize: 12, color: palette.gray600, marginTop: 2 }}>Pay up to {stats.maxUsagePercent}% of each order with it. For example, {R}{Math.floor(5 * stats.maxUsagePercent)} on a {R}500 order. Choose it in your cart.</Txt>
+            </View>
+          ) : null}
           <Button title="Share Invite" rounded="xl" size="lg" disabled={!referralLink} onPress={handleShare} icon={<Share2 size={16} color={palette.black} />} style={{ marginTop: 12 }} />
         </View>
         <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>

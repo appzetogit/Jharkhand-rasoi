@@ -6,6 +6,11 @@ const schema = z.object({
     referralRewardDelivery: z.number().min(0).optional(),
     referralLimitUser: z.number().min(0).optional(),
     referralLimitDelivery: z.number().min(0).optional(),
+    referralMaxUsagePercent: z
+        .number({ invalid_type_error: 'Referral usage must be a number' })
+        .min(0, 'Referral usage cannot be below 0%')
+        .max(100, 'Referral usage cannot be more than 100%')
+        .optional(),
     isActive: z.boolean().optional()
 });
 
@@ -15,6 +20,7 @@ export const validateReferralSettingsUpsertDto = (body) => {
         referralRewardDelivery: body?.referralRewardDelivery !== undefined ? Number(body.referralRewardDelivery) : undefined,
         referralLimitUser: body?.referralLimitUser !== undefined ? Number(body.referralLimitUser) : undefined,
         referralLimitDelivery: body?.referralLimitDelivery !== undefined ? Number(body.referralLimitDelivery) : undefined,
+        referralMaxUsagePercent: body?.referralMaxUsagePercent !== undefined ? Number(body.referralMaxUsagePercent) : undefined,
         isActive: body?.isActive !== undefined ? Boolean(body.isActive) : undefined
     };
 

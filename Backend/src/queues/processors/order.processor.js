@@ -38,6 +38,16 @@ export const processOrderJob = async (job) => {
         }
     }
 
+    // Franchise rider did not answer the offer in time
+    if (action === 'FRANCHISE_OFFER_TIMEOUT') {
+        try {
+            const { releaseFranchiseOffer } = await import('../../modules/food/orders/services/franchiseOffer.service.js');
+            await releaseFranchiseOffer(orderMongoId, data.partnerId, { outcome: 'timeout', assignedAt: data.assignedAt });
+        } catch (err) {
+            logger.error(`[BullMQ:order] FRANCHISE_OFFER_TIMEOUT failed: ${err.message}`);
+        }
+    }
+
     if (action === 'RESTAURANT_RESPONSE_DELAY_ALERT') {
         try {
             const { processRestaurantResponseDelayAlert } = await import('../../modules/food/admin/services/restaurantDelayAlert.service.js');

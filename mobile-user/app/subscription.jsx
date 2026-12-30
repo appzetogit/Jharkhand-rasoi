@@ -80,7 +80,10 @@ export default function SubscriptionScreen() {
         setPlans(Array.isArray(l) ? [...l].sort((a, b) => (b.isPopular ? 1 : 0) - (a.isPopular ? 1 : 0)) : []);
       }
       if (s.status === "fulfilled") setMySub(s.value?.data?.data || null);
-      if (w.status === "fulfilled") setWalletBalance(Number((w.value?.data?.data?.wallet || w.value?.data?.wallet)?.balance) || 0);
+      if (w.status === "fulfilled") {
+        const wal = w.value?.data?.data?.wallet || w.value?.data?.wallet;
+        setWalletBalance(Number(wal?.spendableBalance ?? wal?.balance) || 0);
+      }
     } finally {
       setLoading(false);
     }

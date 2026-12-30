@@ -34,6 +34,7 @@ export async function generateAndShareInvoice({ settings = {}, restaurantName, r
     ["Delivery Fee:", deliveryFee > 0 ? rs(deliveryFee) : "Free"],
     ...(platformFee > 0 ? [["Platform Fee:", rs(platformFee)]] : []),
     ...(discount > 0 ? [["Discount:", `- ${rs(discount)}`]] : []),
+    ...(Number(pricing.referralUsed) > 0 ? [["Referral Money Used:", `- ${rs(Number(pricing.referralUsed))}`]] : []),
   ]
     .map(([l, v]) => `<tr><td>${l}</td><td class="r">${v}</td></tr>`)
     .join("");

@@ -104,6 +104,11 @@ function WalletScreen() {
                 <Txt weight={700} style={{ fontSize: 24, color: palette.gray900, marginBottom: 8 }}>{fmtAmount(wallet?.balance || 0)}</Txt>
                 <Txt weight={400} style={{ fontSize: 12, color: palette.gray500, marginBottom: 4 }}>Referral Earnings</Txt>
                 <Txt weight={600} style={{ fontSize: 18, color: palette.green600, marginBottom: 8 }}>{fmtAmount(referralEarnings)}</Txt>
+                {Number(wallet?.referralMaxUsagePercent) > 0 && Number(wallet?.referralBalance) > 0 ? (
+                  <Txt weight={400} style={{ fontSize: 12, color: palette.gray600, textAlign: "center", marginBottom: 8 }}>
+                    {fmtAmount(wallet.referralBalance)} of your balance is referral money. Use it in the cart, up to {wallet.referralMaxUsagePercent}% of each order.
+                  </Txt>
+                ) : null}
                 <Txt weight={400} style={{ fontSize: 12, color: palette.gray500, textAlign: "center" }}>Add money to enjoy one-tap, seamless payments</Txt>
               </View>
               <Pressable onPress={() => setAddOpen(true)} style={styles.addBtn}>

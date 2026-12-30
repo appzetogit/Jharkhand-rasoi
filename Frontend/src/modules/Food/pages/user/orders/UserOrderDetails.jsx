@@ -420,6 +420,12 @@ export default function UserOrderDetails() {
         yPos += 6;
       }
 
+      if (Number(pricing.referralUsed) > 0) {
+        doc.text("Referral Money Used:", 140, yPos);
+        doc.text(`- Rs. ${Number(pricing.referralUsed).toFixed(2)}`, totalWidth, yPos, { align: "right" });
+        yPos += 6;
+      }
+
       yPos += 2;
 
       doc.setFont("helvetica", "bold");

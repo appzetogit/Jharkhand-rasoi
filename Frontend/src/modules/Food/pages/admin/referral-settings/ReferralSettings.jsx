@@ -14,6 +14,7 @@ export default function ReferralSettings() {
     referralRewardDelivery: "",
     referralLimitUser: "",
     referralLimitDelivery: "",
+    referralMaxUsagePercent: "",
   })
 
   const fetchSettings = async () => {
@@ -27,6 +28,7 @@ export default function ReferralSettings() {
           referralRewardDelivery: s.referralRewardDelivery ?? "",
           referralLimitUser: s.referralLimitUser ?? "",
           referralLimitDelivery: s.referralLimitDelivery ?? "",
+          referralMaxUsagePercent: s.referralMaxUsagePercent ?? "",
         })
       } else {
         setSettings({
@@ -34,6 +36,7 @@ export default function ReferralSettings() {
           referralRewardDelivery: "",
           referralLimitUser: "",
           referralLimitDelivery: "",
+          referralMaxUsagePercent: "",
         })
       }
     } catch (e) {
@@ -48,7 +51,15 @@ export default function ReferralSettings() {
     fetchSettings()
   }, [])
 
+  const usagePercent = settings.referralMaxUsagePercent === "" ? 0 : Number(settings.referralMaxUsagePercent)
+  const usageError =
+    !Number.isFinite(usagePercent) || usagePercent < 0 || usagePercent > 100 ? "Enter a percentage from 0 to 100" : ""
+
   const handleSave = async () => {
+    if (usageError) {
+      toast.error(usageError)
+      return
+    }
     try {
       setSaving(true)
       const body = {
@@ -56,6 +67,7 @@ export default function ReferralSettings() {
         referralRewardDelivery: settings.referralRewardDelivery === "" ? 0 : Number(settings.referralRewardDelivery),
         referralLimitUser: settings.referralLimitUser === "" ? 0 : Number(settings.referralLimitUser),
         referralLimitDelivery: settings.referralLimitDelivery === "" ? 0 : Number(settings.referralLimitDelivery),
+        referralMaxUsagePercent: settings.referralMaxUsagePercent === "" ? 0 : Number(settings.referralMaxUsagePercent),
         isActive: true,
       }
       const res = await adminAPI.createOrUpdateReferralSettings(body)
@@ -68,6 +80,7 @@ export default function ReferralSettings() {
             referralRewardDelivery: saved.referralRewardDelivery ?? "",
             referralLimitUser: saved.referralLimitUser ?? "",
             referralLimitDelivery: saved.referralLimitDelivery ?? "",
+            referralMaxUsagePercent: saved.referralMaxUsagePercent ?? "",
           })
         }
       } else {
@@ -98,7 +111,7 @@ export default function ReferralSettings() {
           <h1 className="text-2xl font-bold text-slate-900">Referral Settings</h1>
         </div>
         <p className="text-sm text-slate-600">
-          Configure referral reward amounts and maximum credits per referrer.
+          Configure referral rewards, maximum credits per referrer, and how much referral money customers can use per order.
         </p>
       </div>
 
@@ -108,12 +121,12 @@ export default function ReferralSettings() {
             <div>
               <h2 className="text-xl font-bold text-slate-900">Configuration</h2>
               <p className="text-sm text-slate-500 mt-1">
-                These values apply instantly to new referrals.
+                Rewards apply to new referrals. The usage limit applies to new orders.
               </p>
             </div>
             <Button
               onClick={handleSave}
-              disabled={saving || loading}
+              disabled={saving || loading || Boolean(usageError)}
               className="bg-orange-600 hover:bg-orange-700 text-white flex items-center gap-2"
             >
               {saving ? (
@@ -154,6 +167,28 @@ export default function ReferralSettings() {
                   className="w-full border border-slate-200 rounded-lg px-3 py-2"
                   placeholder="e.g. 10"
                 />
+                <label htmlFor="referral-usage" className="block text-sm text-slate-600 mb-1 mt-3">
+                  Referral money usable per order (%)
+                </label>
+                <div className="relative">
+                  <input
+                    id="referral-usage"
+                    value={settings.referralMaxUsagePercent}
+                    onChange={onChange("referralMaxUsagePercent")}
+                    inputMode="decimal"
+                    aria-invalid={Boolean(usageError)}
+                    aria-describedby="referral-usage-help"
+                    className={`w-full border rounded-lg pl-3 pr-8 py-2 ${usageError ? "border-red-400" : "border-slate-200"}`}
+                    placeholder="e.g. 10"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">%</span>
+                </div>
+                <p id="referral-usage-help" className={`text-xs mt-1.5 ${usageError ? "text-red-600" : "text-slate-500"}`}>
+                  {usageError ||
+                    (usagePercent > 0
+                      ? `On a ₹500 order a customer can use up to ₹${Math.min(499, Math.floor(5 * usagePercent))} of their referral money. They pay the rest.`
+                      : "0 = no limit: referral money works like normal wallet money and there is no separate option in the cart.")}
+                </p>
               </div>
 
               <div className="border border-slate-200 rounded-xl p-4">

@@ -3538,6 +3538,7 @@ export default function OrdersMain() {
                       mongoId={selectedOrder.mongoId}
                       status={selectedOrder.status}
                       deliveryPartner={selectedOrder.deliveryPartner}
+                      dispatchStatus={selectedOrder.dispatchStatus}
                       onChanged={() => setIsSheetOpen(false)}
                     />
                   </div>
@@ -3580,7 +3581,7 @@ export default function OrdersMain() {
                       <span>Delivery Boy Details</span>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-100 text-blue-800 uppercase">
-                      {selectedOrder.status === 'out_for_delivery' || selectedOrder.status === 'picked_up' ? 'Out for Delivery' : 'Assigned'}
+                      {selectedOrder.status === 'out_for_delivery' || selectedOrder.status === 'picked_up' ? 'Out for Delivery' : selectedOrder.isFranchiseDelivery && selectedOrder.dispatchStatus === 'assigned' ? 'Waiting to accept' : 'Assigned'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -3889,13 +3890,14 @@ function OrderCard({
               className="mb-1.5 px-2 py-1 bg-purple-50 border border-purple-200 rounded-lg flex items-center justify-between gap-2"
               onClick={(e) => e.stopPropagation()}>
               <span className="text-[9px] font-bold text-purple-800 uppercase tracking-tight">
-                {deliveryPartner ? "Your rider assigned" : "Assign your rider"}
+                {deliveryPartner ? (dispatchStatus === "assigned" ? "Waiting for rider to accept" : "Your rider accepted") : "Assign your rider"}
               </span>
               <FranchiseRiderAssign
                 orderId={orderId}
                 mongoId={mongoId}
                 status={normalizedStatus}
                 deliveryPartner={deliveryPartner}
+                dispatchStatus={dispatchStatus}
               />
             </div>
           )}
@@ -4009,7 +4011,7 @@ function OrderCard({
                   {deliveryPartner ? (
                     <div className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[8px] font-bold border border-emerald-200 uppercase tracking-tight flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Rider Assigned
+                      {isFranchiseDelivery && dispatchStatus === "assigned" ? "Waiting to accept" : "Rider Assigned"}
                     </div>
                   ) : isFranchiseDelivery ? (
                     <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 text-[8px] font-black border border-purple-200 uppercase tracking-tighter">

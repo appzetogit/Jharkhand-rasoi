@@ -427,8 +427,8 @@ test('franchise delivery: outlet assigns, swaps and removes its own rider; never
     await FoodRestaurant.collection.insertOne({ _id: restaurantId, restaurantType: 'franchise', deliverySettings: { franchiseOwnDelivery: true } });
     const [riderA, riderB, stranger] = [oid(), oid(), oid()];
     await FoodDeliveryPartner.collection.insertMany([
-        { _id: riderA, name: 'A', phone: '9000000001', status: 'approved', restaurantId, partnerType: 'dedicated' },
-        { _id: riderB, name: 'B', phone: '9000000002', status: 'approved', restaurantId, partnerType: 'dedicated' },
+        { _id: riderA, name: 'A', phone: '9000000001', status: 'approved', availabilityStatus: 'online', restaurantId, partnerType: 'dedicated' },
+        { _id: riderB, name: 'B', phone: '9000000002', status: 'approved', availabilityStatus: 'online', restaurantId, partnerType: 'dedicated' },
         { _id: stranger, name: 'C', phone: '9000000003', status: 'approved', restaurantId: otherRestaurantId, partnerType: 'dedicated' }
     ]);
     assert.equal(await dedicated.isFranchiseOwnDeliveryActive(restaurantId), true);
@@ -440,7 +440,7 @@ test('franchise delivery: outlet assigns, swaps and removes its own rider; never
 
     await dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(riderA));
     let o = await order(orderId);
-    assert.equal(o.dispatch.status, 'accepted');
+    assert.equal(o.dispatch.status, 'assigned', 'the rider has to accept first');
     assert.equal(String(o.dispatch.deliveryPartnerId), String(riderA));
 
     await dedicated.assignOwnRiderToOrder(String(restaurantId), String(orderId), String(riderB));

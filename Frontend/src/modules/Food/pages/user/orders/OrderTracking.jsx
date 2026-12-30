@@ -399,6 +399,7 @@ const transformOrderForTracking = (apiOrder, previousOrder = null, explicitResta
     packagingFee: apiOrder?.pricing?.packagingFee || apiOrder?.packagingFee || 0,
     platformFee: apiOrder?.pricing?.platformFee || apiOrder?.platformFee || 0,
     discount: apiOrder?.pricing?.discount || apiOrder?.discount || 0,
+    referralUsed: apiOrder?.pricing?.referralUsed || 0,
     subtotal: apiOrder?.pricing?.subtotal || apiOrder?.subtotal || 0,
     paymentMethod: apiOrder?.paymentMethod || apiOrder?.payment?.method || previousOrder?.paymentMethod || null,
     payment: apiOrder?.payment || previousOrder?.payment || null,
@@ -2330,6 +2331,12 @@ export default function OrderTracking() {
                 <span className="text-gray-900 font-medium">₹{Number(order?.gst || 0).toFixed(2)}</span>
               </div>
 
+              {Number(order?.referralUsed) > 0 && (
+                <div className="flex justify-between text-sm text-green-600">
+                  <span>Referral Money Used</span>
+                  <span>-₹{Number(order.referralUsed).toFixed(2)}</span>
+                </div>
+              )}
               {Number(order?.discount) > 0 && (
                 <div className="flex justify-between items-center text-sm text-green-600 font-medium">
                   <span>Discount Applied</span>

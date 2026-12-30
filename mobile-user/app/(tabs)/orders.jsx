@@ -514,6 +514,12 @@ function OrdersInner() {
               <Txt weight={500} style={{ fontSize: 11, color: palette.green600 }}>-₹{order.pricing.discount.toFixed(2)}</Txt>
             </View>
           ) : null}
+          {order.pricing?.referralUsed > 0 ? (
+            <View style={styles.rowBetween}>
+              <Txt weight={400} style={{ fontSize: 11, color: palette.green600 }}>Referral Money Used</Txt>
+              <Txt weight={500} style={{ fontSize: 11, color: palette.green600 }}>-₹{Number(order.pricing.referralUsed).toFixed(2)}</Txt>
+            </View>
+          ) : null}
           <View style={styles.rowBetween}>
             <Txt weight={600} style={{ fontSize: 12, color: palette.gray800 }}>Total Bill</Txt>
             <Txt weight={700} style={{ fontSize: 16, color: palette.gray900 }}>₹{Number(order.total).toFixed(2)}</Txt>

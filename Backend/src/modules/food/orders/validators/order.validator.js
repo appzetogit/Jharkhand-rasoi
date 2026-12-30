@@ -57,6 +57,7 @@ const pricingSchema = z.object({
     platformFee: z.number().min(0).optional(),
     deliveryTip: z.coerce.number().min(0).optional(),
     discount: z.number().min(0).optional(),
+    referralUsed: z.number().int('Referral amount must be in whole rupees').min(0).optional(),
     total: z.number().min(0),
     currency: z.string().optional(),
     couponCode: z.string().nullable().optional()
@@ -82,7 +83,8 @@ export function validateCalculateOrderDto(body) {
         deliveryFleet: z.string().nullable().optional(),
         // Unknown keys are stripped, so anything pricing reads must be listed here
         paymentMethod: z.string().nullable().optional(),
-        deliveryTip: z.coerce.number().min(0).optional()
+        deliveryTip: z.coerce.number().min(0).optional(),
+        useReferral: z.boolean().optional()
     });
     const result = schema.safeParse(body);
     if (!result.success) {

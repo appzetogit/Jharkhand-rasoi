@@ -8,6 +8,7 @@ import { withTransaction, sessionOpts } from '../../../../utils/dbTransaction.js
 import { toPaise, fromPaise, gtMoney, isPositiveMoney } from '../../../../utils/money.js';
 import { initiateRazorpayRefund, getRazorpayInstance } from '../helpers/razorpay.helper.js';
 import { refundWalletBalance } from '../../user/services/userWallet.service.js';
+import { restoreReferralForOrder } from '../../user/services/referralUsage.service.js';
 
 /**
  * FINANCE SERVICE — the ONLY module allowed to change payment state.
@@ -46,6 +47,8 @@ const TRANSITIONS = Object.freeze({
     failed: ['captured'],
     refunded: []
 });
+
+const CANCELLED_ORDER_STATUSES = ['cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin', 'dead'];
 
 export const canTransition = (from, to) => (TRANSITIONS[from] || []).includes(to);
 
@@ -235,7 +238,7 @@ export async function recordHistory(orderId, kind, { note = '', actor = null, am
  * pays later anyway, capturePayment() accepts it (failed -> captured) and the order flow refunds it.
  */
 export async function expireUnpaidOnlineOrder(orderId, { reason = 'Payment not completed in time' } = {}) {
-  return withTransaction(async (session) => {
+  const result = await withTransaction(async (session) => {
     const res = await FoodTransaction.updateOne(
       { orderId: toObjectId(orderId), status: { $in: ['pending', 'authorized'] }, 'payment.status': { $ne: 'paid' } },
       {
@@ -249,6 +252,8 @@ export async function expireUnpaidOnlineOrder(orderId, { reason = 'Payment not c
     }
     return { applied: res.modifiedCount > 0 };
   });
+  await returnReferralIfCancelled(orderId);
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -659,12 +664,36 @@ export async function refundOrder(orderId, { destination, amount, reason = '', a
 }
 
 /**
+ * Return the referral money used on an order, once, and only if that order really is cancelled.
+ * Never throws: reconciliation finds and repairs a missed one.
+ */
+export async function returnReferralIfCancelled(orderId) {
+    try {
+        const order = await FoodOrder.findOne({
+            _id: toObjectId(orderId),
+            'pricing.referralUsed': { $gt: 0 },
+            orderStatus: { $in: CANCELLED_ORDER_STATUSES }
+        }).select('userId order_id pricing.referralUsed').lean();
+        return order ? await restoreReferralForOrder(order) : { restored: 0 };
+    } catch (err) {
+        logger.error(`Referral return failed for order ${orderId}: ${err?.message || err}`);
+        return { restored: 0, error: err?.message };
+    }
+}
+
+/**
  * An order was cancelled — settle the money side exactly once.
  *  - not paid yet            -> transaction closed as failed (no money moved)
  *  - paid online / wallet    -> refund of everything not yet refunded, through refundOrder()
  *  - paid cash               -> flagged for manual handling
  */
-export async function settleCancellation(orderId, { reason = '', actor = null, refundDestination = 'source', source = 'cancel' } = {}) {
+export async function settleCancellation(orderId, opts = {}) {
+    // Independent of the payment refund: a gateway failure must not hold back the referral money
+    await returnReferralIfCancelled(orderId);
+    return settleCancelledPayment(orderId, opts);
+}
+
+async function settleCancelledPayment(orderId, { reason = '', actor = null, refundDestination = 'source', source = 'cancel' } = {}) {
     const tx = await loadTransaction(orderId);
     if (!tx) return { action: 'none' };
 

@@ -15,6 +15,7 @@ import { decodeJwtPayload, getCurrentUser, getModuleToken, isModuleAuthenticated
 import { addAppListener, dispatchAppEvent } from "../utils/events";
 import { dispatchNotificationInboxRefresh } from "../hooks/useNotificationInbox";
 import { toast } from "../utils/toast";
+import { clearRingingNotifications } from "../push/notifications";
 import { useDeliveryStore } from "./store";
 import { getOrderAcceptId, getOrderAlertKey, getOrderMongoId, normalizeIncomingOrder } from "./orderUtils";
 
@@ -22,6 +23,9 @@ const alertSound = require("../../assets/audio/alert.mp3");
 const ALERT_LOOP_INTERVAL_MS = 4500;
 const ALERT_LOOP_MAX_MS = 120000;
 const ALERT_DEDUPE_MS = 15000;
+/** After Accept / Reject, copies of the same offer still on their way are ignored. */
+const ANSWERED_GRACE_MS = 8000;
+const SAME_OFFER_MS = 3000;
 const VIBRATE = [0, 200, 100, 200, 100, 300];
 
 const DeliveryNotificationContext = createContext(null);
@@ -56,6 +60,7 @@ export function DeliveryNotificationProvider({ children }) {
   const loopRef = useRef(null);
   const loopStartRef = useRef(0);
   const lastAlertRef = useRef(new Map());
+  const answeredRef = useRef(new Map());
   const joinedRoomRef = useRef(null);
   const joinedTrackingRef = useRef(new Set());
 
@@ -130,6 +135,27 @@ export function DeliveryNotificationProvider({ children }) {
     }, ALERT_LOOP_INTERVAL_MS);
   }, [playNotificationSound, stopAlertLoop]);
 
+  /** Rider tapped Accept / Reject: stop every sound now, before the server answers. */
+  const silenceOffer = useCallback(
+    (order) => {
+      const key = getOrderAlertKey(order);
+      if (key) answeredRef.current.set(key, { at: Date.now(), offeredAt: Number(order?.offeredAt) || 0 });
+      stopAlertLoop();
+      activeOrderRef.current = null;
+      clearRingingNotifications();
+    },
+    [stopAlertLoop],
+  );
+
+  /** True for a late copy of an offer the rider already answered. A newer offer of the same order still rings. */
+  const isAlreadyAnswered = useCallback((order) => {
+    const answered = answeredRef.current.get(getOrderAlertKey(order));
+    if (!answered) return false;
+    const offeredAt = Number(order?.offeredAt) || 0;
+    if (offeredAt && answered.offeredAt) return offeredAt <= answered.offeredAt + SAME_OFFER_MS;
+    return Date.now() - answered.at < ANSWERED_GRACE_MS;
+  }, []);
+
   const handleIncomingOrderAlert = useCallback(
     (orderData, { force = false } = {}) => {
       const key = getOrderAlertKey(orderData);
@@ -139,6 +165,7 @@ export function DeliveryNotificationProvider({ children }) {
         lastAlertRef.current.set(key, Date.now());
       }
       activeOrderRef.current = orderData || { id: Date.now() };
+      if (AppState.currentState === "active") clearRingingNotifications(); // the in-app ring takes over
       playNotificationSound();
       startAlertLoop();
     },
@@ -174,19 +201,19 @@ export function DeliveryNotificationProvider({ children }) {
       const currentTrip = cur.status === "fulfilled" ? cur.value?.data?.data ?? cur.value?.data ?? null : null;
       if (currentTrip && (currentTrip._id || currentTrip.orderId)) {
         setOrderStatusUpdate({ ...currentTrip, recoverySource: "delivery_reconnect" });
-        return;
       }
       const payload = avail.status === "fulfilled" ? avail.value?.data?.data ?? avail.value?.data ?? {} : {};
       const recoverable = toArray(payload).find(
-        (o) => ["unassigned", "assigned"].includes(o?.dispatch?.status) && ["confirmed", "accepted", "preparing", "ready", "ready_for_pickup"].includes(String(o?.orderStatus || o?.status || "").toLowerCase()),
+        (o) => o?.offerSecondsLeft !== 0 && ["unassigned", "assigned"].includes(o?.dispatch?.status) && ["confirmed", "accepted", "preparing", "ready", "ready_for_pickup"].includes(String(o?.orderStatus || o?.status || "").toLowerCase()),
       );
       if (recoverable && !activeOrderRef.current && isRiderOnline()) {
         const n = normalizeIncomingOrder(recoverable);
+        if (isAlreadyAnswered(n)) return;
         setNewOrder(n);
         handleIncomingOrderAlert(n);
       }
     } catch {}
-  }, [deliveryPartnerId, handleIncomingOrderAlert]);
+  }, [deliveryPartnerId, handleIncomingOrderAlert, isAlreadyAnswered]);
 
   const joinRoom = useCallback(() => {
     if (!socketRef.current?.connected || !deliveryPartnerId) return false;
@@ -218,6 +245,7 @@ export function DeliveryNotificationProvider({ children }) {
     const onNewOffer = (orderData) => {
       if (!isRiderOnline()) return;
       const n = normalizeIncomingOrder(orderData);
+      if (isAlreadyAnswered(n)) return;
       setNewOrder(n);
       handleIncomingOrderAlert(n);
     };
@@ -262,6 +290,7 @@ export function DeliveryNotificationProvider({ children }) {
     socket.on("play_notification_sound", (data) => {
       if (!isRiderOnline()) return;
       const n = normalizeIncomingOrder({ orderId: data?.orderId || data?.order_id, orderMongoId: data?.orderMongoId || data?.order_mongo_id, ...data });
+      if (isAlreadyAnswered(n)) return;
       setNewOrder(n);
       handleIncomingOrderAlert(n, { force: true });
     });
@@ -292,6 +321,7 @@ export function DeliveryNotificationProvider({ children }) {
       const current = getOrderMongoId(activeOrderRef.current) || activeOrderRef.current?.orderId || activeOrderRef.current?._id;
       if (claimed && current && String(claimed) === String(current)) {
         stopAlertLoop();
+        clearRingingNotifications();
         activeOrderRef.current = null;
         setNewOrder(null);
       }
@@ -342,6 +372,9 @@ export function DeliveryNotificationProvider({ children }) {
     return () => sub.remove();
   }, [recoverDeliveryState]);
 
+  // new-order push while the app is open → fetch and ring it (no-op when the socket already did)
+  useEffect(() => addAppListener("newOrderPush", () => recoverDeliveryState()), [recoverDeliveryState]);
+
   const emitLocation = useCallback((data) => {
     if (!socketRef.current?.connected || !data) return false;
     const orderId = String(getOrderMongoId(data) || getOrderAcceptId(data) || data.orderId || "").trim();
@@ -375,10 +408,11 @@ export function DeliveryNotificationProvider({ children }) {
       isConnected,
       playNotificationSound,
       stopAlertLoop,
+      silenceOffer,
       emitLocation,
       deliveryPartnerId,
     }),
-    [newOrder, orderReady, orderStatusUpdate, adminNotification, claimedOrderId, autoKilledOrder, isConnected, playNotificationSound, stopAlertLoop, emitLocation, deliveryPartnerId],
+    [newOrder, orderReady, orderStatusUpdate, adminNotification, claimedOrderId, autoKilledOrder, isConnected, playNotificationSound, stopAlertLoop, silenceOffer, emitLocation, deliveryPartnerId],
   );
 
   return <DeliveryNotificationContext.Provider value={value}>{children}</DeliveryNotificationContext.Provider>;

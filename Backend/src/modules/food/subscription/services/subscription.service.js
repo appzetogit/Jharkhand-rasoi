@@ -339,7 +339,7 @@ export async function subscribeUser(userId, { planId, paymentMethod = 'wallet', 
     if (price > 0) {
         if (paymentMethod === 'wallet') {
             const walletInfo = await getUserWallet(userId);
-            const currentBalance = Number(walletInfo?.wallet?.balance || walletInfo?.balance || 0);
+            const currentBalance = Number(walletInfo?.spendableBalance ?? walletInfo?.balance ?? 0);
             if (currentBalance < price) {
                 throw new ValidationError(`Insufficient wallet balance (Available: ₹${currentBalance.toFixed(2)}, Required: ₹${price.toFixed(2)}). Please add money to wallet first.`);
             }

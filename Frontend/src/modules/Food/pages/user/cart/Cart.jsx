@@ -127,6 +127,9 @@ export default function Cart() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("cash")
   const [showPaymentSheet, setShowPaymentSheet] = useState(false)
   const [walletBalance, setWalletBalance] = useState(0)
+  const [useReferral, setUseReferral] = useState(false)
+  // Bumped to re-price the cart when the server refuses the referral amount
+  const [pricingTick, setPricingTick] = useState(0)
   const [isLoadingWallet, setIsLoadingWallet] = useState(false)
   const [onlinePaymentOnly, setOnlinePaymentOnly] = useState(false)
   const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(true)
@@ -966,7 +969,8 @@ export default function Cart() {
           deliveryAddress: defaultAddress,
           couponCode: resolvedCouponCode,
           paymentMethod: selectedPaymentMethod,
-          deliveryTip: deliveryTip || 0
+          deliveryTip: deliveryTip || 0,
+          useReferral
         })
 
         // A newer request (e.g. user switched COD <-> online again) supersedes this one.
@@ -1006,7 +1010,7 @@ export default function Cart() {
     calculatePricing()
     return () => { cancelled = true }
     // COD and prepaid prices differ, so the payment method must trigger a recalculation.
-  }, [cart, defaultAddress, appliedCoupon, couponCode, restaurantId, selectedPaymentMethod, deliveryTip])
+  }, [cart, defaultAddress, appliedCoupon, couponCode, restaurantId, selectedPaymentMethod, deliveryTip, useReferral, pricingTick])
 
   // Fetch wallet balance
   useEffect(() => {
@@ -1015,7 +1019,7 @@ export default function Cart() {
         setIsLoadingWallet(true)
         const response = await userAPI.getWallet()
         if (response?.data?.success && response?.data?.data?.wallet) {
-          setWalletBalance(response.data.data.wallet.balance || 0)
+          setWalletBalance(response.data.data.wallet.spendableBalance ?? (response.data.data.wallet.balance || 0))
         }
       } catch (error) {
         debugError("Error fetching wallet balance:", error)
@@ -1182,7 +1186,12 @@ export default function Cart() {
   const discount = pricing?.discount || couponDiscount;
   const totalBeforeDiscount = subtotal + deliveryFee + platformFee + packagingFee + gstCharges + (Number(deliveryTip) || 0);
   const total = pricing?.total != null ? (pricing.total + (pricing.deliveryTip != null ? 0 : (Number(deliveryTip) || 0))) : Math.max(0, totalBeforeDiscount - discount);
-  const savings = pricing?.savings ?? Math.max(0, totalBeforeDiscount - total)
+  // Referral money: limit, balance and amount all come from the server
+  const referral = pricing?.referral || null
+  const referralUsable = Number(referral?.usable) || 0
+  const referralUsed = Number(pricing?.referralUsed) || 0
+  const showReferral = Number(referral?.maxUsagePercent) > 0 && Number(referral?.balance) > 0
+  const savings = pricing?.savings ?? Math.max(0, totalBeforeDiscount - total - referralUsed)
 
   // Determine if COD should be hidden
   const isCodHidden = onlinePaymentOnly || (maxCodAmount > 0 && total > maxCodAmount) || userProfile?.codEnabled === false
@@ -1236,7 +1245,7 @@ export default function Cart() {
     })
 
     const totalPlatformPriceWithGst = totalPlatformPrice + totalPlatformGst
-    const totalSavings = Math.max(0, totalPlatformPriceWithGst - total)
+    const totalSavings = Math.max(0, totalPlatformPriceWithGst - total - referralUsed)
     const savingsPercentage = totalPlatformPriceWithGst > 0
       ? ((totalSavings / totalPlatformPriceWithGst) * 100).toFixed(1)
       : 0
@@ -1252,7 +1261,7 @@ export default function Cart() {
       savingsPercentage,
       items: comparison
     }
-  }, [cart, total])
+  }, [cart, total, referralUsed])
   const selectedPaymentLabel =
     selectedPaymentMethod === "wallet"
       ? "Wallet"
@@ -1468,7 +1477,8 @@ export default function Cart() {
           deliveryAddress: defaultAddress,
           couponCode: coupon.code,
           paymentMethod: selectedPaymentMethod,
-          deliveryTip: deliveryTip || 0
+          deliveryTip: deliveryTip || 0,
+          useReferral
         })
 
         const pricingData = response?.data?.data?.pricing
@@ -1542,7 +1552,8 @@ export default function Cart() {
         deliveryAddress: defaultAddress,
         couponCode: inputCode,
         paymentMethod: selectedPaymentMethod,
-        deliveryTip: deliveryTip || 0
+        deliveryTip: deliveryTip || 0,
+        useReferral
       })
 
       const pricingData = response?.data?.data?.pricing
@@ -1613,7 +1624,8 @@ export default function Cart() {
           deliveryAddress: defaultAddress,
           couponCode: null,
           paymentMethod: selectedPaymentMethod,
-          deliveryTip: deliveryTip || 0
+          deliveryTip: deliveryTip || 0,
+          useReferral
         })
 
         if (response?.data?.success && response?.data?.data?.pricing) {
@@ -2009,7 +2021,7 @@ export default function Cart() {
         try {
           const walletResponse = await userAPI.getWallet()
           if (walletResponse?.data?.success && walletResponse?.data?.data?.wallet) {
-            setWalletBalance(walletResponse.data.data.wallet.balance || 0)
+            setWalletBalance(walletResponse.data.data.wallet.spendableBalance ?? (walletResponse.data.data.wallet.balance || 0))
           }
         } catch (error) {
           debugError("Error refreshing wallet balance:", error)
@@ -2227,6 +2239,8 @@ export default function Cart() {
       } else {
         toast.error(errorMessage);
       }
+      // Limit or balance changed since the cart was priced: show the new amount
+      if (referralUsed > 0 && error?.response) setPricingTick((t) => t + 1)
       setIsPlacingOrder(false)
     }
   }
@@ -2722,6 +2736,35 @@ export default function Cart() {
                   </div>
                 )}
               </div>
+
+              {/* Referral money */}
+              {showReferral && (
+                <label className={`bg-white dark:bg-[#1a1a1a] px-4 md:px-6 py-4 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-800 flex items-center gap-3 md:gap-4 ${referralUsable > 0 ? "cursor-pointer" : ""}`}>
+                  <Wallet className="h-5 w-5 text-green-600 shrink-0" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-gray-800 dark:text-gray-200">
+                      {referralUsed > 0
+                        ? `${RUPEE_SYMBOL}${referralUsed} referral money applied`
+                        : referralUsable > 0
+                          ? `Use ${RUPEE_SYMBOL}${referralUsable} referral money`
+                          : "Referral money"}
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      Balance {RUPEE_SYMBOL}{referral.balance} • {referralUsable > 0
+                        ? `Up to ${referral.maxUsagePercent}% of each order`
+                        : `Add more items to use it (up to ${referral.maxUsagePercent}% of the order)`}
+                    </span>
+                  </span>
+                  {referralUsable > 0 && (
+                    <input
+                      type="checkbox"
+                      checked={useReferral}
+                      onChange={(e) => setUseReferral(e.target.checked)}
+                      className="h-5 w-5 accent-green-600 shrink-0"
+                    />
+                  )}
+                </label>
+              )}
 
               {/* Delivery Time */}
               <div className="bg-white dark:bg-[#1a1a1a] px-4 md:px-6 py-5 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-800">
@@ -3237,6 +3280,12 @@ export default function Cart() {
                          <span>Coupon Discount</span>
                          <span>-{RUPEE_SYMBOL}{couponDiscount.toFixed(2)}</span>
                        </div>
+                    )}
+                    {referralUsed > 0 && (
+                      <div className="flex justify-between text-sm text-green-600 font-medium">
+                        <span>Referral Money Used</span>
+                        <span>-{RUPEE_SYMBOL}{referralUsed.toFixed(2)}</span>
+                      </div>
                     )}
 
                     {/* Platform Pricing Comparison - Bottom */}
