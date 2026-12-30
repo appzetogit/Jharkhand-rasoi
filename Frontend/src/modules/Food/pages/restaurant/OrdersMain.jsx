@@ -23,6 +23,7 @@ import {
   FileText,
   Bike,
   Phone,
+  PhoneCall,
   MapPin,
   Navigation,
   Search,
@@ -2570,6 +2571,18 @@ export default function OrdersMain() {
 
   return (
     <div className="restaurant-page min-h-full bg-gray-100">
+      <div className="px-4 pt-3 pb-1">
+        <button
+          type="button"
+          onClick={() => navigate("/food/restaurant/outside-order")}
+          className="flex w-full items-center gap-3 rounded-xl border border-[var(--rt-border)] bg-[var(--rt-primary-soft)] px-4 py-3 text-sm font-bold text-[var(--rt-primary)] hover:border-[var(--rt-primary)] sm:w-auto"
+        >
+          <PhoneCall className="h-5 w-5 shrink-0" />
+          <span className="flex-1 text-left">Add outside order</span>
+          <Plus className="h-5 w-5 shrink-0" />
+        </button>
+      </div>
+
       {/* Profile Update Pending Banner */}
       <AnimatePresence>
         {!restaurantStatus.isLoading &&
