@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { clamp, lerp, seg, smooth, easeOut, easeInOut } from './timeline'
 import { OrderButton, PlayButton } from './Buttons'
-import chicken from './assets/chicken-65.webp'
+import pizza from './assets/pizza.webp'
 import burgerStill from './assets/burger.webp'
 import biryani from './assets/biryani.webp'
 import manchurian from './assets/manchurian.webp'
@@ -19,7 +19,7 @@ const LABELS = [
 
 // Left to right. The burger from the film lands on the empty plinth.
 const LINEUP = [
-  { name: 'Chicken 65', image: chicken, height: 27 },
+  { name: 'Pizza', image: pizza, height: 27 },
   { name: 'Biryani', image: biryani, height: 37 },
   { name: 'Burger', burger: true, height: 17 },
   { name: 'Paneer', image: paneer, height: 41 },
